@@ -3,6 +3,7 @@
 // No dependencies on purpose.
 
 import { createServer } from 'node:http'
+import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, extname, join, normalize, sep } from 'node:path'
@@ -37,6 +38,8 @@ const TYPES = {
 }
 
 const SECURITY = {
+  // No preload: that is a separate, hard-to-undo opt-in.
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'DENY',
@@ -114,6 +117,22 @@ async function shell(path) {
   return body
 }
 
+// Cloudflare injects an inline script (JavaScript detections) into HTML responses. Its docs:
+// when the CSP header carries a nonce, Cloudflare puts that nonce on the script it injects.
+// So each shell response gets a fresh nonce, and nothing else inline is allowed.
+function shellSecurity() {
+  const nonce = randomBytes(16).toString('base64')
+  return {
+    ...SECURITY,
+    'Content-Security-Policy': SECURITY['Content-Security-Policy'].replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`),
+  }
+}
+
+// Hashed build files (Vite's name-[hash].ext) never change: under /assets/, and in a hosted
+// game's own assets folder (/play/<game>/assets/index-DsVjl8yH.js).
+const immutable = (pathname) =>
+  pathname.startsWith('/assets/') || /^\/play\/[^/]+\/assets\/[^/]+-[\w-]{8}\.(?:js|css)$/.test(pathname)
+
 const server = createServer(async (req, res) => {
   try {
     const host = req.headers.host || ''
@@ -167,7 +186,7 @@ const server = createServer(async (req, res) => {
         'Content-Type': TYPES['.html'],
         'Cache-Control': 'no-cache',
         'Content-Length': body.length,
-        ...SECURITY,
+        ...shellSecurity(),
       })
       return res.end(req.method === 'HEAD' ? undefined : body)
     }
@@ -177,7 +196,7 @@ const server = createServer(async (req, res) => {
       'Content-Type': TYPES[ext] || 'application/octet-stream',
       // Hashed build files never change. Everything else keeps its name across
       // deploys, so browsers must check back (a cheap 304 when nothing changed).
-      'Cache-Control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'Cache-Control': immutable(pathname) ? 'public, max-age=31536000, immutable' : 'no-cache',
       ETag: `"${info.size.toString(36)}-${info.mtimeMs.toString(36)}"`,
       'Last-Modified': info.mtime.toUTCString(),
       Vary: 'Accept-Encoding',
