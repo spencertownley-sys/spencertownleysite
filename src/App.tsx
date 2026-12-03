@@ -15,8 +15,10 @@ import { RoomGrid } from './room/RoomGrid'
 import { RoomScene } from './room/RoomScene'
 import type { ZoomTarget } from './room/zoom'
 
-// three.js only loads when Brain mode is first needed (or once the page is idle).
+// three.js only loads when Brain mode is first needed, when the pointer or focus reaches the
+// mode toggle, or (on the Brain-only /thinking pages) once the page is idle.
 const loadBrain = () => import('./brain/BrainScene')
+const warmBrain = () => void loadBrain().catch(() => {})
 const BrainScene = lazy(loadBrain)
 
 interface Layer {
@@ -79,11 +81,14 @@ export default function App() {
     document.title = section ? `${section.title} | ${site.name}` : `${site.name} | ${site.role}`
   }, [section])
 
-  // Fetch the Brain code in the background so the first toggle is quick.
+  // On a Brain-only page, fetch the Brain code in the background so the toggle is quick.
+  // Elsewhere it waits for a hint (see warmBrain on the toggle), so Room-only visits skip it.
+  const brainOnly = !!section?.brain.only
   useEffect(() => {
-    const id = window.setTimeout(() => void loadBrain().catch(() => {}), 2500)
+    if (!brainOnly) return
+    const id = window.setTimeout(warmBrain, 2500)
     return () => window.clearTimeout(id)
-  }, [])
+  }, [brainOnly])
 
   const scene = (m: Mode) =>
     m === 'room' ? (
@@ -100,7 +105,7 @@ export default function App() {
 
   return (
     <div className={`app ${compact ? 'is-compact' : ''} ${section ? 'panel-open' : ''}`} data-mode={mode}>
-      <TopBar mode={mode} onMode={changeMode} compact={compact} />
+      <TopBar mode={mode} onMode={changeMode} onWarm={warmBrain} compact={compact} />
       <main className="scene-root" inert={section ? true : undefined}>
         <h1 className="sr-only">
           {site.name}: {site.role}

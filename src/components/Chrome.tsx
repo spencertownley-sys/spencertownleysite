@@ -22,13 +22,13 @@ export function SkipLink({ compact, className = '' }: { compact?: boolean; class
   )
 }
 
-export function ModeToggle({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void }) {
+export function ModeToggle({ mode, onChange, onWarm }: { mode: Mode; onChange: (m: Mode) => void; onWarm?: () => void }) {
   const options: { id: Mode; label: string }[] = [
     { id: 'room', label: 'Room' },
     { id: 'brain', label: 'Brain' },
   ]
   return (
-    <div className="mode-toggle" role="group" aria-label="Experience">
+    <div className="mode-toggle" role="group" aria-label="Experience" onPointerEnter={onWarm} onFocus={onWarm} onTouchStart={onWarm}>
       {options.map((o) => (
         <button key={o.id} type="button" className={mode === o.id ? 'is-active' : ''} aria-pressed={mode === o.id} onClick={() => onChange(o.id)}>
           {mode === o.id && <motion.span layoutId="toggle-thumb" className="toggle-thumb" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />}
@@ -63,7 +63,7 @@ export function MuteButton() {
   )
 }
 
-export function TopBar({ mode, onMode, compact }: { mode: Mode; onMode: (m: Mode) => void; compact: boolean }) {
+export function TopBar({ mode, onMode, onWarm, compact }: { mode: Mode; onMode: (m: Mode) => void; onWarm?: () => void; compact: boolean }) {
   return (
     <header className="top-bar">
       <div className="top-left">
@@ -82,7 +82,7 @@ export function TopBar({ mode, onMode, compact }: { mode: Mode; onMode: (m: Mode
         {!compact && <SkipLink className="skip-top" />}
       </div>
       <div className="top-center">
-        <ModeToggle mode={mode} onChange={onMode} />
+        <ModeToggle mode={mode} onChange={onMode} onWarm={onWarm} />
       </div>
       <div className="top-right">
         <MuteButton />
