@@ -7,6 +7,7 @@ import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ORIGIN, pageTitle, routes } from './routes.mjs'
 
 const PORT = Number(process.env.PORT) || 3000
 const HOST = process.env.HOST || '0.0.0.0'
@@ -75,12 +76,42 @@ async function fileInfo(path) {
   }
 }
 
-let indexCache = { mtime: 0, body: null }
-async function index() {
-  const path = join(ROOT, 'index.html')
-  const { mtimeMs } = await stat(path)
-  if (mtimeMs !== indexCache.mtime) indexCache = { mtime: mtimeMs, body: await readFile(path) }
-  return indexCache.body
+// The app shell with route-specific head tags (routes.mjs), cached per path until
+// dist/index.html changes. Unknown paths get the same shell marked noindex, with a 404.
+let shellCache = { mtime: 0, base: '', pages: new Map() }
+
+const escapeAttr = (v) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+
+function renderShell(base, path) {
+  const route = routes[path]
+  const title = escapeAttr(pageTitle(path))
+  let html = base.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
+  if (!route) {
+    return html
+      .replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex" />')
+      .replace(/<meta property="og:url"[^>]*>\s*/, '')
+  }
+  const desc = escapeAttr(route.description)
+  const url = ORIGIN + (path === '/' ? '/' : path)
+  return html
+    .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/>/, `<meta name="description" content="${desc}" />`)
+    .replace(/<link rel="canonical" href="[^"]*"/, `<link rel="canonical" href="${url}"`)
+    .replace(/<meta property="og:url" content="[^"]*"/, `<meta property="og:url" content="${url}"`)
+    .replace(/<meta property="og:title" content="[^"]*"/, `<meta property="og:title" content="${title}"`)
+    .replace(/<meta property="og:description" content="[^"]*"/, `<meta property="og:description" content="${desc}"`)
+}
+
+async function shell(path) {
+  const file = join(ROOT, 'index.html')
+  const { mtimeMs } = await stat(file)
+  if (mtimeMs !== shellCache.mtime) shellCache = { mtime: mtimeMs, base: await readFile(file, 'utf8'), pages: new Map() }
+  const key = routes[path] ? path : null
+  let body = shellCache.pages.get(key)
+  if (!body) {
+    body = Buffer.from(renderShell(shellCache.base, path))
+    shellCache.pages.set(key, body)
+  }
+  return body
 }
 
 const server = createServer(async (req, res) => {
@@ -128,9 +159,16 @@ const server = createServer(async (req, res) => {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY })
         return res.end('Not found')
       }
-      // App route: let the client router handle it.
-      const body = await index()
-      res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache', ...SECURITY })
+      // App route: serve the shell with its own head tags and let the client router take it.
+      // Paths the app does not know get the same shell with a real 404 status.
+      const route = pathname.replace(/\/+$/, '') || '/'
+      const body = await shell(route)
+      res.writeHead(routes[route] ? 200 : 404, {
+        'Content-Type': TYPES['.html'],
+        'Cache-Control': 'no-cache',
+        'Content-Length': body.length,
+        ...SECURITY,
+      })
       return res.end(req.method === 'HEAD' ? undefined : body)
     }
 
