@@ -24,18 +24,47 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "Person",
-        "name": "Spencer Townley",
-        "url": "https://spencertownley.com",
-        "email": "mailto:hello@spencertownley.com",
-        "jobTitle": "Product, AI, and process improvement",
-        "sameAs": [
-          "https://www.linkedin.com/in/spencertownley/",
-          "https://github.com/spencertownley-sys",
-          "https://instagram.com/spencertownley",
-          "https://instagram.com/townley_photography",
-          "https://youtube.com/@spencertownley",
-          "https://townleyphotography.com"
+        "@graph": [
+          {
+            "@type": "Person",
+            "@id": "https://spencertownley.com/#person",
+            "name": "Spencer Townley",
+            "url": "https://spencertownley.com",
+            "email": "mailto:hello@spencertownley.com",
+            "jobTitle": "Product, AI, and process improvement",
+            "description": "Spencer Townley works across product management, strategy, applied AI, and process improvement. He finds where work gets stuck and builds the thing that fixes it.",
+            "knowsAbout": [
+              "Product management",
+              "Strategy",
+              "Applied AI",
+              "Process improvement",
+              "Photography",
+              "Videography",
+              "Trip planning"
+            ],
+            "homeLocation": {
+              "@type": "Place",
+              "name": "Washington State"
+            },
+            "sameAs": [
+              "https://www.linkedin.com/in/spencertownley/",
+              "https://github.com/spencertownley-sys",
+              "https://instagram.com/spencertownley",
+              "https://instagram.com/townley_photography",
+              "https://youtube.com/@spencertownley",
+              "https://townleyphotography.com"
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://spencertownley.com/#website",
+            "url": "https://spencertownley.com/",
+            "name": "Spencer Townley",
+            "inLanguage": "en",
+            "publisher": {
+              "@id": "https://spencertownley.com/#person"
+            }
+          }
         ]
       }
     </script>
