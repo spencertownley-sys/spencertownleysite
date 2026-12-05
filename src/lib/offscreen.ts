@@ -38,9 +38,9 @@ export function offscreenFailed() {
  */
 export function canDrawHere(context: 'webgl' | 'webgl2'): boolean {
   try {
-    const gl = new OffscreenCanvas(1, 1).getContext(context) as WebGLRenderingContext | null
-    gl?.getExtension('WEBGL_lose_context')?.loseContext()
-    return !!gl
+    // Not lost on purpose afterwards: in Firefox that also broke the context the worker made
+    // next for the real canvas. The 1x1 context goes away with the garbage.
+    return !!new OffscreenCanvas(1, 1).getContext(context)
   } catch {
     return false
   }

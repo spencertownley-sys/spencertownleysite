@@ -33,9 +33,15 @@ interface Target {
   dispose(): void
 }
 
+// Firefox draws the brain on the page, as before the worker. In testing (Firefox 155) the brain
+// drawn in a worker on the full-size canvas never showed: the frames were drawn (read back
+// fine) but not presented, and the worker's requestAnimationFrame stalled, with no error to
+// catch. The small phone-layout brain and the Room (whose frames the page drives) were fine.
+const workerBrain = () => offscreenWebGL() && !/\bFirefox\//.test(navigator.userAgent)
+
 /** Fetch the worker's code ahead of time (it carries three.js), so switching to the Brain is quick. */
 export function warmBrainWorker() {
-  if (!offscreenWebGL()) return
+  if (!workerBrain()) return
   fetch(brainWorkerUrl).catch(() => {})
 }
 
@@ -161,7 +167,7 @@ export function startBrain(opts: BrainOptions): BrainHandle {
       (err) => console.warn('WebGL brain could not load', err),
     )
 
-  if (handedOver(canvas) || offscreenWebGL()) {
+  if (handedOver(canvas) || workerBrain()) {
     try {
       target = new WorkerTarget(
         canvas,
