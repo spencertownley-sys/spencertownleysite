@@ -4,6 +4,8 @@
 // as sulci. Circuit traces, particles, HUD rings and light streaks build the ambience,
 // and a bloom pass gives it the glow. Node anchors are projected to screen space every
 // frame so the DOM labels can follow the rotation.
+// It touches no DOM, so it can run in a worker on an OffscreenCanvas (brainWorker.ts);
+// brainHost.ts picks where it runs and feeds it the size, pointer and visibility.
 
 import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
@@ -11,10 +13,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { snoise } from './noise'
-import type { BrainNodeDef } from './nodes'
+import { BLUE_HEX, VIOLET_HEX, type BrainNodeDef, type FrameInfo, type ProjectedNode } from './nodes'
 
-export const BLUE_HEX = '#3DDCFF'
-export const VIOLET_HEX = '#D65CFF'
 const BLUE = new THREE.Color(BLUE_HEX)
 const VIOLET = new THREE.Color(VIOLET_HEX)
 
@@ -23,25 +23,12 @@ const RPM = 2
 const SPEED = (RPM * Math.PI * 2) / 60
 const START_ANGLE = -Math.PI / 2 // frontal lobe facing left, like a textbook side view
 
-export interface ProjectedNode {
-  id: string
-  x: number
-  y: number
-  /** -1 facing away from the camera, 1 facing it. */
-  facing: number
-}
-
-export interface FrameInfo {
+export interface BrainGLOptions {
+  canvas: HTMLCanvasElement | OffscreenCanvas
+  /** The page's devicePixelRatio, and the canvas's CSS size. */
+  dpr: number
   width: number
   height: number
-  cx: number
-  cy: number
-  radius: number
-  nodes: ProjectedNode[]
-}
-
-export interface BrainGLOptions {
-  canvas: HTMLCanvasElement
   nodes: BrainNodeDef[]
   quality: 'high' | 'low'
   reducedMotion: boolean
@@ -477,7 +464,7 @@ export class BrainGL {
   private dragX = 0
   private width = 1
   private height = 1
-  private ro: ResizeObserver
+  private visible = true
   private opts: BrainGLOptions
   private tmp = new THREE.Vector3()
   private tmpN = new THREE.Vector3()
@@ -488,7 +475,7 @@ export class BrainGL {
     const high = opts.quality === 'high'
     const canvas = opts.canvas
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: high, alpha: false, powerPreference: 'high-performance' })
-    const dpr = Math.min(window.devicePixelRatio || 1, high ? 2 : 1.5)
+    const dpr = Math.min(opts.dpr || 1, high ? 2 : 1.5)
     this.renderer.setPixelRatio(dpr)
     // Clear to pure black and paint the background with a quad: the quad goes through
     // the same linear color path as everything else, so its tones land exactly.
@@ -698,14 +685,7 @@ export class BrainGL {
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
 
-    this.ro = new ResizeObserver(() => this.resize())
-    this.ro.observe(canvas)
-    this.resize()
-
-    canvas.addEventListener('pointerdown', this.onDown)
-    window.addEventListener('pointermove', this.onMove)
-    window.addEventListener('pointerup', this.onUp)
-    document.addEventListener('visibilitychange', this.onVisibility)
+    this.resize(opts.width, opts.height)
     this.raf = requestAnimationFrame(this.tick)
   }
 
@@ -718,11 +698,6 @@ export class BrainGL {
   dispose() {
     this.disposed = true
     cancelAnimationFrame(this.raf)
-    this.ro.disconnect()
-    this.opts.canvas.removeEventListener('pointerdown', this.onDown)
-    window.removeEventListener('pointermove', this.onMove)
-    window.removeEventListener('pointerup', this.onUp)
-    document.removeEventListener('visibilitychange', this.onVisibility)
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh
       m.geometry?.dispose()
@@ -734,10 +709,10 @@ export class BrainGL {
     this.renderer.dispose()
   }
 
-  private resize() {
-    const canvas = this.opts.canvas
-    const w = canvas.clientWidth || 1
-    const h = canvas.clientHeight || 1
+  /** The canvas's CSS size changed. */
+  resize(width: number, height: number) {
+    const w = width || 1
+    const h = height || 1
     this.width = w
     this.height = h
     this.renderer.setSize(w, h, false)
@@ -756,33 +731,33 @@ export class BrainGL {
     return this.timed.filter((m) => 'uPixelRatio' in m.uniforms)
   }
 
-  private onVisibility = () => {
-    if (document.visibilityState === 'visible' && !this.disposed) {
+  /** The page was hidden or shown again; nothing runs while it is hidden. */
+  setVisible(visible: boolean) {
+    if (visible === this.visible) return
+    this.visible = visible
+    if (visible && !this.disposed) {
       this.last = performance.now()
       cancelAnimationFrame(this.raf)
       this.raf = requestAnimationFrame(this.tick)
     }
   }
 
-  private onDown = (e: PointerEvent) => {
-    this.dragging = true
-    this.dragX = e.clientX
-    this.opts.canvas.setPointerCapture?.(e.pointerId)
-  }
-
-  private onMove = (e: PointerEvent) => {
-    if (!this.dragging) return
-    this.brain.rotation.y += (e.clientX - this.dragX) * 0.006
-    this.dragX = e.clientX
-  }
-
-  private onUp = () => {
-    this.dragging = false
+  /** Dragging the brain around: a press on the canvas, moves while held, and the release. */
+  pointer(kind: 'down' | 'move' | 'up', x: number) {
+    if (kind === 'down') {
+      this.dragging = true
+      this.dragX = x
+    } else if (kind === 'up') {
+      this.dragging = false
+    } else if (this.dragging) {
+      this.brain.rotation.y += (x - this.dragX) * 0.006
+      this.dragX = x
+    }
   }
 
   private tick = (now: number) => {
     if (this.disposed) return
-    if (document.visibilityState === 'hidden') return
+    if (!this.visible) return
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0
     this.last = now
     this.time += dt

@@ -16,9 +16,10 @@ import { RoomScene } from './room/RoomScene'
 import type { ZoomTarget } from './room/zoom'
 
 // three.js only loads when Brain mode is first needed, when the pointer or focus reaches the
-// mode toggle, or (on the Brain-only /thinking pages) once the page is idle.
+// mode toggle, or (on the Brain-only /thinking pages) once the page is idle. Warming also
+// fetches the Brain's worker, which is where three.js runs when the browser allows it.
 const loadBrain = () => import('./brain/BrainScene')
-const warmBrain = () => void loadBrain().catch(() => {})
+const warmBrain = () => void loadBrain().then((m) => m.warmBrainWorker(), () => {})
 const BrainScene = lazy(loadBrain)
 
 interface Layer {

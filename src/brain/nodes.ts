@@ -1,5 +1,27 @@
 import type { SectionId } from '../content/site'
 
+export const BLUE_HEX = '#3DDCFF'
+export const VIOLET_HEX = '#D65CFF'
+
+/** A node's anchor on screen this frame, so its DOM label can follow the rotation. */
+export interface ProjectedNode {
+  id: string
+  x: number
+  y: number
+  /** -1 facing away from the camera, 1 facing it. */
+  facing: number
+}
+
+/** What the renderer reports after every frame. */
+export interface FrameInfo {
+  width: number
+  height: number
+  cx: number
+  cy: number
+  radius: number
+  nodes: ProjectedNode[]
+}
+
 export interface BrainNodeDef {
   id: SectionId
   /**

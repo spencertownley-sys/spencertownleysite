@@ -5,8 +5,10 @@ import { fx } from '../fx/fx'
 import { ambience } from '../lib/audio'
 import { useMediaQuery, useReducedMotion } from '../lib/hooks'
 import { supportsWebGL } from '../lib/webgl'
-import { BLUE_HEX, BrainGL, VIOLET_HEX, type FrameInfo } from './brainGL'
-import { brainNodes } from './nodes'
+import { startBrain, type BrainHandle } from './brainHost'
+import { BLUE_HEX, brainNodes, VIOLET_HEX, type FrameInfo } from './nodes'
+
+export { warmBrainWorker } from './brainHost'
 
 export const BRAIN_COMPACT_QUERY = '(max-width: 639px), (max-height: 479px), (max-aspect-ratio: 5/6)'
 
@@ -61,7 +63,7 @@ function usePulse() {
 /** Starts the WebGL brain on a canvas, falling back to the flat artwork if WebGL is unavailable. */
 function useBrainGL(canvas: React.RefObject<HTMLCanvasElement | null>, quality: 'high' | 'low', onFrame?: (f: FrameInfo) => void) {
   const reduced = useReducedMotion()
-  const gl = useRef<BrainGL | null>(null)
+  const gl = useRef<BrainHandle | null>(null)
   const frame = useRef(onFrame)
   const failed = !supportsWebGL()
   useEffect(() => {
@@ -70,11 +72,7 @@ function useBrainGL(canvas: React.RefObject<HTMLCanvasElement | null>, quality: 
   useEffect(() => {
     const el = canvas.current
     if (!el) return
-    try {
-      gl.current = new BrainGL({ canvas: el, nodes: brainNodes, quality, reducedMotion: reduced, onFrame: (f) => frame.current?.(f) })
-    } catch (err) {
-      console.warn('WebGL brain could not start', err)
-    }
+    gl.current = startBrain({ canvas: el, quality, reducedMotion: reduced, onFrame: (f) => frame.current?.(f) })
     return () => {
       gl.current?.dispose()
       gl.current = null
