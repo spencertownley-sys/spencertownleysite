@@ -36,7 +36,7 @@ if (known.join() !== rendered.join()) {
 const pages = {}
 for (const path of known) {
   pages[path] = renderPage(path, { title: pageTitle(path), description: routes[path].description, url: ORIGIN + path })
-  if (/—/.test(pages[path].html)) throw new Error(`em dash in the prerendered ${path}`)
+  if (/\u2014/.test(pages[path].html)) throw new Error(`em dash in the prerendered ${path}`)
 }
 pages['404'] = renderPage('/__not_found__', null)
 
