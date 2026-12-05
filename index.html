@@ -21,71 +21,100 @@
     <meta property="og:description" content="Look around the room: resume, side projects, photography, music, and a map of 47 countries." />
     <meta property="og:image" content="https://spencertownley.com/og-image.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@graph": [
-          {
-            "@type": "Person",
-            "@id": "https://spencertownley.com/#person",
-            "name": "Spencer Townley",
-            "url": "https://spencertownley.com",
-            "email": "mailto:hello@spencertownley.com",
-            "jobTitle": "Product, AI, and process improvement",
-            "description": "Spencer Townley works across product management, strategy, applied AI, and process improvement. He finds where work gets stuck and builds the thing that fixes it.",
-            "knowsAbout": [
-              "Product management",
-              "Strategy",
-              "Applied AI",
-              "Process improvement",
-              "Photography",
-              "Videography",
-              "Trip planning"
-            ],
-            "homeLocation": {
-              "@type": "Place",
-              "name": "Washington State"
-            },
-            "sameAs": [
-              "https://www.linkedin.com/in/spencertownley/",
-              "https://github.com/spencertownley-sys",
-              "https://instagram.com/spencertownley",
-              "https://instagram.com/townley_photography",
-              "https://youtube.com/@spencertownley",
-              "https://townleyphotography.com"
-            ]
-          },
-          {
-            "@type": "WebSite",
-            "@id": "https://spencertownley.com/#website",
-            "url": "https://spencertownley.com/",
-            "name": "Spencer Townley",
-            "inLanguage": "en",
-            "publisher": {
-              "@id": "https://spencertownley.com/#person"
-            }
-          }
-        ]
+    <!-- server.mjs puts each page's prerendered text in #root (src/prerender/entry.tsx). The app
+         replaces it on its first render; until then it stays hidden so nothing flashes. Without
+         JavaScript the noscript style shows it as a plain page. server.mjs also adds each page's
+         JSON-LD (src/prerender/jsonld.ts) at the end of the head. -->
+    <style>
+      #prerender {
+        display: none;
       }
-    </script>
+    </style>
+    <noscript>
+      <style>
+        html body {
+          overflow: auto;
+        }
+        #prerender {
+          --bg: var(--cream);
+          --fg: var(--ink);
+          --muted: #6d5c52;
+          --surface: var(--paper);
+          --line: var(--ink);
+          --accent: var(--red);
+          --font: var(--font-room);
+          --font-head: var(--font-room);
+          display: block;
+          max-width: 720px;
+          margin: 0 auto;
+          padding: 28px 20px 56px;
+          font-family: var(--font-room);
+          font-size: 16px;
+          line-height: 1.6;
+          color: var(--ink);
+        }
+        #prerender h1 {
+          font-size: 2rem;
+          line-height: 1.2;
+          margin: 0.4em 0 0.2em;
+        }
+        #prerender h2,
+        #prerender h3 {
+          line-height: 1.3;
+          margin: 1.4em 0 0.4em;
+        }
+        #prerender a:not([class]) {
+          color: var(--red);
+        }
+        #prerender header,
+        #prerender footer {
+          font-size: 14px;
+        }
+        #prerender .pr-site {
+          font-weight: 800;
+          font-size: 18px;
+          margin: 0;
+        }
+        #prerender .pr-site a {
+          color: var(--ink);
+          text-decoration: none;
+        }
+        #prerender nav ul,
+        #prerender footer ul {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 4px 14px;
+          list-style: none;
+          margin: 8px 0 0;
+          padding: 0;
+        }
+        #prerender footer {
+          margin-top: 40px;
+          padding-top: 16px;
+          border-top: 1px solid rgba(35, 28, 26, 0.2);
+        }
+        #prerender .map-hint {
+          display: none;
+        }
+        #prerender .pr-sub {
+          color: #6d5c52;
+          margin-top: 0;
+        }
+        #prerender img {
+          max-width: 100%;
+          height: auto;
+        }
+        #prerender .btn-row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          margin: 16px 0;
+        }
+      </style>
+    </noscript>
   </head>
   <body>
     <div id="root"></div>
-    <noscript>
-      <main style="font-family: system-ui, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 20px; line-height: 1.6; color: #231c1a; background: #f4efe4">
-        <h1>Spencer Townley</h1>
-        <p>Product management, strategy, AI, and process improvement.</p>
-        <h2>Side projects</h2>
-        <ul>
-          <li><a href="https://points-pool-production.up.railway.app">Seahawks Points Pool</a></li>
-          <li><a href="https://makethat.wtf">Make That</a></li>
-          <li><a href="https://shortlist.spencertownley.workers.dev">Shortlist</a></li>
-          <li><a href="https://trydownbeat.app">Downbeat</a></li>
-        </ul>
-        <p>Resume on request: <a href="mailto:hello@spencertownley.com">hello@spencertownley.com</a></p>
-        <p><a href="https://www.linkedin.com/in/spencertownley/">LinkedIn</a> · <a href="https://github.com/spencertownley-sys">GitHub</a> · <a href="https://townleyphotography.com">Townley Photography</a></p>
-      </main>
-    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

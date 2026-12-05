@@ -12,7 +12,10 @@ import { ORIGIN, pageTitle, routes } from './routes.mjs'
 
 const PORT = Number(process.env.PORT) || 3000
 const HOST = process.env.HOST || '0.0.0.0'
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), 'dist')
+const HERE = dirname(fileURLToPath(import.meta.url))
+const ROOT = join(HERE, 'dist')
+// Each route's prerendered content and JSON-LD (scripts/prerender.mjs), kept outside dist/.
+const PAGES = join(HERE, 'prerender', 'pages.json')
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -80,16 +83,23 @@ async function fileInfo(path) {
   }
 }
 
-// The app shell with route-specific head tags (routes.mjs), cached per path until
-// dist/index.html changes. Unknown paths get the same shell marked noindex, with a 404.
-let shellCache = { mtime: 0, base: '', pages: new Map() }
+// The app shell with route-specific head tags (routes.mjs), each route's prerendered text
+// inside #root and its JSON-LD in the head (prerender/pages.json), cached per path until
+// dist/index.html or pages.json changes. Unknown paths get the shell marked noindex, with a 404.
+let shellCache = { key: '', base: '', prerendered: {}, pages: new Map() }
 
 const escapeAttr = (v) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
-function renderShell(base, path) {
+function renderShell(base, path, prerendered = {}) {
   const route = routes[path]
   const title = escapeAttr(pageTitle(path))
+  const page = prerendered[route ? path : '404']
   let html = base.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
+  if (page) {
+    // Function replacers, so a `$` in the content is never read as a replacement pattern.
+    html = html.replace('<div id="root"></div>', () => `<div id="root">${page.html}</div>`)
+    if (page.jsonLd) html = html.replace('</head>', () => `<script type="application/ld+json">${page.jsonLd}</script>\n  </head>`)
+  }
   if (!route) {
     return html
       .replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex" />')
@@ -107,13 +117,18 @@ function renderShell(base, path) {
 
 async function shell(path) {
   const file = join(ROOT, 'index.html')
-  const { mtimeMs } = await stat(file)
-  if (mtimeMs !== shellCache.mtime) shellCache = { mtime: mtimeMs, base: await readFile(file, 'utf8'), pages: new Map() }
-  const key = routes[path] ? path : null
-  let body = shellCache.pages.get(key)
+  const pagesInfo = await fileInfo(PAGES)
+  const key = `${(await stat(file)).mtimeMs}:${pagesInfo?.mtimeMs ?? 0}`
+  if (key !== shellCache.key) {
+    const prerendered = pagesInfo ? JSON.parse(await readFile(PAGES, 'utf8')) : {}
+    if (!pagesInfo) console.warn('prerender/pages.json is missing: serving the shell without page content (run npm run build)')
+    shellCache = { key, base: await readFile(file, 'utf8'), prerendered, pages: new Map() }
+  }
+  const cacheKey = routes[path] ? path : null
+  let body = shellCache.pages.get(cacheKey)
   if (!body) {
-    body = Buffer.from(renderShell(shellCache.base, path))
-    shellCache.pages.set(key, body)
+    body = Buffer.from(renderShell(shellCache.base, path, shellCache.prerendered))
+    shellCache.pages.set(cacheKey, body)
   }
   return body
 }
