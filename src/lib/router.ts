@@ -8,7 +8,10 @@ interface Location {
 }
 
 const listeners = new Set<() => void>()
-let snapshot = read()
+// The build-time prerender (src/prerender) imports panel components that link through this
+// module, so it has to load in Node too, where there is no window.
+const browser = typeof window !== 'undefined'
+let snapshot: Location = browser ? read() : { path: '/', mode: 'room' }
 
 function read(): Location {
   const params = new URLSearchParams(window.location.search)
@@ -26,7 +29,7 @@ function emit() {
   }
 }
 
-window.addEventListener('popstate', emit)
+if (browser) window.addEventListener('popstate', emit)
 
 function subscribe(cb: () => void) {
   listeners.add(cb)

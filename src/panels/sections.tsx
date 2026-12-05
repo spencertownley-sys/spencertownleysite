@@ -237,9 +237,12 @@ function Countries() {
         <InLink to="/trips">How I plan a trip</InLink>
       </div>
       <p className="map-hint">{countriesCopy.hint}</p>
-      <Suspense fallback={<div className="map-loading">Loading map</div>}>
-        <CountriesMap />
-      </Suspense>
+      {/* The interactive map only exists in the browser; the prerendered page (src/prerender) lists the countries below. */}
+      {typeof window !== 'undefined' && (
+        <Suspense fallback={<div className="map-loading">Loading map</div>}>
+          <CountriesMap />
+        </Suspense>
+      )}
       <div className="region-list">
         {regions.map((r) => {
           const list = countries.filter((c) => c.region === r)
