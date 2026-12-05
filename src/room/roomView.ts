@@ -5,8 +5,13 @@
 // into the rug behind it. Hotspots and hover zones are projected with the same math,
 // so they stay pinned to the objects. Without WebGL it falls back to a plain panning image.
 // The view out the window has a little life of its own (see windowLife.ts).
+// This file is the camera, the input and the clock. The drawing itself (roomGL.ts) runs in a
+// worker on an OffscreenCanvas where the browser allows it (see roomRenderer.ts), so the
+// shader never blocks the page's main thread; otherwise it draws on this canvas directly.
 
-import { MAX_BIRDS, PHOTO_PX, SASQUATCH, WINDOW_MASK, WindowLife } from './windowLife'
+import { FOCUS_DEPTH, type RoomFrame } from './roomGL'
+import { handedOver } from '../lib/offscreen'
+import { createRenderer, type RoomRenderer } from './roomRenderer'
 
 export interface Spot {
   id: string
@@ -76,159 +81,6 @@ export interface RoomViewOptions {
   onReady?: () => void
 }
 
-const VERT = `
-attribute vec2 aPos;
-varying vec2 vUv;
-void main() {
-  vUv = aPos * 0.5 + 0.5;
-  gl_Position = vec4(aPos, 0.0, 1.0);
-}
-`
-
-const FRAG = `
-precision highp float;
-uniform sampler2D uImage;
-uniform sampler2D uDepth;
-uniform sampler2D uCut;
-uniform sampler2D uWin;
-uniform sampler2D uSq;
-uniform vec2 uCenter;
-uniform vec2 uSize;
-uniform vec2 uShift;
-uniform float uDolly;
-uniform float uFocus;
-uniform vec4 uCutRect;
-uniform float uCutDepth;
-uniform float uCutOn;
-uniform float uLife;
-uniform float uTime;
-uniform vec4 uWinRect;
-uniform vec4 uSqPos;
-uniform float uSqOn;
-uniform vec4 uBirds[${MAX_BIRDS}];
-varying vec2 vUv;
-
-const vec2 PX = vec2(${PHOTO_PX.w}.0, ${PHOTO_PX.h}.0);
-
-vec2 displace(vec2 img) {
-  float d = texture2D(uDepth, img).r - uFocus;
-  return uShift * d + (img - uCenter) * uDolly * d;
-}
-
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 4; i++) {
-    v += a * noise(p);
-    p = p * 2.03 + vec2(17.0, 9.0);
-    a *= 0.5;
-  }
-  return v;
-}
-
-float segment(vec2 p, vec2 a, vec2 b) {
-  vec2 pa = p - a;
-  vec2 ba = b - a;
-  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
-}
-
-void main() {
-  vec2 s = vec2(vUv.x, 1.0 - vUv.y);
-  vec2 q = uCenter + (s - 0.5) * uSize;
-  // invert the parallax: find the photo point that lands on this pixel
-  vec2 img = q;
-  for (int i = 0; i < 6; i++) img = q - displace(img);
-
-  // the sasquatch atlas has mipmaps, so it is sampled outside any branch
-  vec2 P = img * PX;
-  vec2 sp = vec2(32.0 + (P.x - uSqPos.x) / ${SASQUATCH.scale} * uSqPos.w, 60.0 + (P.y - uSqPos.y) / ${SASQUATCH.scale});
-  vec2 spc = clamp(sp, vec2(0.5), vec2(63.5));
-  float f0 = floor(uSqPos.z);
-  float f1 = mod(f0 + 1.0, ${SASQUATCH.frames}.0);
-  vec4 sq = mix(texture2D(uSq, vec2((f0 * 64.0 + spc.x) / ${SASQUATCH.frames * SASQUATCH.frameSize}.0, spc.y / 64.0)),
-                texture2D(uSq, vec2((f1 * 64.0 + spc.x) / ${SASQUATCH.frames * SASQUATCH.frameSize}.0, spc.y / 64.0)), fract(uSqPos.z));
-
-  vec3 col;
-  vec2 wu = (img - uWinRect.xy) / uWinRect.zw;
-  if (uLife > 0.5 && wu.x > 0.0 && wu.y > 0.0 && wu.x < 1.0 && wu.y < 1.0) {
-    vec3 m = texture2D(uWin, wu).rgb;
-    float t = uTime;
-
-    // trees: a slow breeze, a pixel or two at most, in gusts that roll across the view
-    float gust = 0.55 + 0.45 * sin(t * 0.21 + P.x * 0.0021) * sin(t * 0.13 + 1.7);
-    vec2 sway = vec2(
-      sin(t * 0.9 + P.x * 0.011 + P.y * 0.004) * 0.65 + sin(t * 1.63 + P.x * 0.023 - P.y * 0.012) * 0.35,
-      0.3 * sin(t * 1.21 + P.x * 0.017 + P.y * 0.006));
-    col = texture2D(uImage, img + sway * (1.8 * gust * m.g) / PX).rgb;
-
-    // the sasquatch, behind anything leafy, softened by the air between
-    float inSprite = step(0.0, sp.x) * step(sp.x, 64.0) * step(0.0, sp.y) * step(sp.y, 64.0);
-    float lum = dot(col, vec3(0.3, 0.59, 0.11));
-    float leafy = max(smoothstep(0.725, 0.627, lum), smoothstep(0.137, 0.216, col.r - col.b) * smoothstep(0.87, 0.804, lum));
-    float k = uSqOn * inSprite * m.b * (1.0 - leafy) * smoothstep(62.0, 55.0, sp.y);
-    sq *= k;
-    sq.rgb = sq.rgb * 0.75 + vec3(0.93, 0.86, 0.78) * sq.a * 0.25;
-    col = col * (1.0 - sq.a) + sq.rgb;
-
-    // birds: tiny dark flecks with flapping wings, only against open sky
-    float bird = 0.0;
-    for (int i = 0; i < ${MAX_BIRDS}; i++) {
-      vec4 b = uBirds[i];
-      if (b.z > 0.0) {
-        vec2 d = P - b.xy;
-        float tip = -(0.12 + 0.5 * b.w) * b.z;
-        float dist = min(segment(d, vec2(0.0), vec2(-b.z, tip)), segment(d, vec2(0.0), vec2(b.z, tip)));
-        bird = max(bird, 1.0 - smoothstep(0.35, 1.15, dist));
-      }
-    }
-    col = mix(col, vec3(0.3, 0.29, 0.31), bird * 0.6 * smoothstep(0.25, 0.7, m.r));
-
-    // three thin wisps of cloud, drifting across the upper panes every few minutes
-    float detail = fbm(vec2(P.x / 90.0 - t * 0.02, P.y / 32.0));
-    float cloud = 0.0;
-    for (int i = 0; i < 3; i++) {
-      float fi = float(i);
-      vec3 c = i == 0 ? vec3(1600.0, 210.0, 230.0) : i == 1 ? vec3(2150.0, 330.0, 300.0) : vec3(2600.0, 170.0, 180.0);
-      float cx = mod(c.x + t * 4.0 - 1250.0, 1300.0) + 1250.0;
-      vec2 d = vec2((P.x - cx) / c.z, (P.y - c.y) / (c.z * 0.14));
-      float shape = exp(-dot(d, d) * 2.2);
-      cloud = max(cloud, shape * smoothstep(0.3, 0.72, detail + shape * 0.3 - fi * 0.02));
-    }
-    col = mix(col, vec3(1.0, 0.985, 0.965), cloud * m.r * 0.4);
-  } else {
-    col = texture2D(uImage, img).rgb;
-  }
-
-  // the cut-out is flat, at one depth, so it inverts exactly
-  if (uCutOn > 0.5) {
-    float dc = uCutDepth - uFocus;
-    vec2 ci = (q - uShift * dc + uCenter * uDolly * dc) / (1.0 + uDolly * dc);
-    vec2 cu = (ci - uCutRect.xy) / uCutRect.zw;
-    if (cu.x > 0.0 && cu.y > 0.0 && cu.x < 1.0 && cu.y < 1.0) {
-      vec4 c = texture2D(uCut, cu); // premultiplied on upload
-      col = col * (1.0 - c.a) + c.rgb;
-    }
-  }
-
-  // gentle, static vignette
-  vec2 v = vUv - 0.5;
-  col *= 1.0 - 0.25 * dot(v, v) * 1.6;
-  gl_FragColor = vec4(col, 1.0);
-}
-`
-
-const FOCUS_DEPTH = 0.24
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const ease = (t: number) => t * t * (3 - 2 * t)
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
@@ -264,19 +116,10 @@ interface Cam {
 
 export class RoomView {
   private o: RoomViewOptions
-  private gl: WebGLRenderingContext | null = null
-  private prog: WebGLProgram | null = null
-  private tex: WebGLTexture | null = null
-  private dtex: WebGLTexture | null = null
-  private ctex: WebGLTexture | null = null
-  private wtex: WebGLTexture | null = null
-  private stex: WebGLTexture | null = null
-  private cutReady = false
-  private lifeReady = 0
-  private life = new WindowLife()
+  /** Draws the photo with WebGL (in a worker where possible); null for the flat fallback. */
+  private gl: RoomRenderer | null = null
   /** Seconds of life outside the window; it holds still while the camera is zoomed all the way in. */
   private lifeTime = 0
-  private loc: Record<string, WebGLUniformLocation | null> = {}
   private raf = 0
   private last = 0
   private time = 0
@@ -284,6 +127,9 @@ export class RoomView {
   private readyAt = -1
   private disposed = false
   private ro: ResizeObserver
+  private io: IntersectionObserver | null = null
+  /** False while the phone list's hero is scrolled out of view; nothing runs then. */
+  private onScreen = true
   private w = 1
   private h = 1
   private dpr = 1
@@ -313,19 +159,37 @@ export class RoomView {
   private focusFit: ((w: number, h: number) => { x: number; y: number; w: number; h: number }) | null = null
   /** A screen inside the focus rect (the TV glass) that overlays follow while the camera flies. */
   private focusScreen: { rect: { x: number; y: number; w: number; h: number }; depth: number } | null = null
-  /** Canvas size last drawn while fully zoomed in; the frame is static then, so skip redraws. */
-  private focusDrawn = ''
+  /** Everything the last drawn frame depended on; an identical frame (a still camera) is not drawn again. */
+  private drawnKey = ''
   /** Bumped on every texture upload, so a sharper photo arriving mid-zoom gets drawn. */
   private uploads = 0
-  private drawnAt = 0
+  /** Drawing buffer size in device pixels. */
+  private pxW = 0
+  private pxH = 0
 
   constructor(o: RoomViewOptions) {
     this.o = o
-    const gl = (o.canvas.getContext('webgl', { antialias: false, alpha: false, premultipliedAlpha: false }) ||
-      null) as WebGLRenderingContext | null
-    if (gl) this.initGL(gl)
+    this.gl = createRenderer(
+      o.canvas,
+      { depthSrc: o.depthSrc, cutout: o.cutout, reducedMotion: o.reducedMotion },
+      {
+        onUpload: () => this.uploads++,
+        onFail: () => this.fail(),
+      },
+    )
+    const box = o.canvas.parentElement ?? o.canvas
     this.ro = new ResizeObserver(() => this.resize())
-    this.ro.observe(o.canvas.parentElement ?? o.canvas)
+    this.ro.observe(box)
+    // The full scene always fills the screen; the phone list's hero can be scrolled away.
+    if (!o.interactive && typeof IntersectionObserver === 'function') {
+      this.io = new IntersectionObserver((entries) => {
+        const seen = entries[entries.length - 1].isIntersecting
+        if (seen === this.onScreen) return
+        this.onScreen = seen
+        if (seen) this.restart()
+      })
+      this.io.observe(box)
+    }
     this.resize()
     if (o.interactive) {
       o.canvas.addEventListener('pointerdown', this.onDown)
@@ -389,6 +253,7 @@ export class RoomView {
     this.disposed = true
     cancelAnimationFrame(this.raf)
     this.ro.disconnect()
+    this.io?.disconnect()
     const c = this.o.canvas
     c.removeEventListener('pointerdown', this.onDown)
     window.removeEventListener('pointermove', this.onMove)
@@ -396,136 +261,18 @@ export class RoomView {
     window.removeEventListener('pointercancel', this.onUp)
     c.removeEventListener('wheel', this.onWheel)
     document.removeEventListener('visibilitychange', this.onVisibility)
-    const gl = this.gl
-    if (gl) {
-      gl.deleteTexture(this.tex)
-      gl.deleteTexture(this.dtex)
-      gl.deleteTexture(this.ctex)
-      gl.deleteTexture(this.wtex)
-      gl.deleteTexture(this.stex)
-      gl.deleteProgram(this.prog)
-    }
+    this.gl?.dispose()
   }
 
   /* ---------------- setup ---------------- */
 
-  private initGL(gl: WebGLRenderingContext) {
-    const sh = (type: number, src: string) => {
-      const s = gl.createShader(type)!
-      gl.shaderSource(s, src)
-      gl.compileShader(s)
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
-      return s
-    }
-    try {
-      const p = gl.createProgram()!
-      gl.attachShader(p, sh(gl.VERTEX_SHADER, VERT))
-      gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FRAG))
-      gl.linkProgram(p)
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link')
-      gl.useProgram(p)
-      const buf = gl.createBuffer()
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf)
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-      const a = gl.getAttribLocation(p, 'aPos')
-      gl.enableVertexAttribArray(a)
-      gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0)
-      const names = ['uImage', 'uDepth', 'uCut', 'uWin', 'uSq', 'uCenter', 'uSize', 'uShift', 'uDolly', 'uFocus', 'uCutRect', 'uCutDepth', 'uCutOn']
-      const lifeNames = ['uLife', 'uTime', 'uWinRect', 'uSqPos', 'uSqOn', 'uBirds']
-      for (const n of [...names, ...lifeNames]) this.loc[n] = gl.getUniformLocation(p, n)
-      gl.uniform1i(this.loc.uImage, 0)
-      gl.uniform1i(this.loc.uDepth, 1)
-      gl.uniform1i(this.loc.uCut, 2)
-      gl.uniform1i(this.loc.uWin, 3)
-      gl.uniform1i(this.loc.uSq, 4)
-      gl.uniform1f(this.loc.uFocus, FOCUS_DEPTH)
-      gl.uniform1f(this.loc.uCutOn, 0)
-      gl.uniform1f(this.loc.uLife, 0)
-      const wr = WINDOW_MASK.rect
-      gl.uniform4f(this.loc.uWinRect, wr.x, wr.y, wr.w, wr.h)
-      this.gl = gl
-      this.prog = p
-      this.tex = this.makeTexture()
-      this.dtex = this.makeTexture()
-      this.ctex = this.makeTexture()
-      this.wtex = this.makeTexture()
-      this.stex = this.makeTexture()
-      // until the window textures load, their units need something complete to sample
-      for (const [unit, t] of [[3, this.wtex], [4, this.stex]] as const) {
-        gl.activeTexture(gl.TEXTURE0 + unit)
-        gl.bindTexture(gl.TEXTURE_2D, t)
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
-      }
-      if (!this.o.reducedMotion) {
-        this.loadImage(WINDOW_MASK.src).then((img) => {
-          this.upload(this.wtex, img, 3, false)
-          this.lifeLoaded()
-        }, () => {})
-        this.loadImage(SASQUATCH.src).then((img) => {
-          if (!this.gl || this.disposed) return
-          this.upload(this.stex, img, 4, true)
-          // it is drawn much smaller than the atlas, so give it mipmaps to keep it from shimmering
-          this.gl.generateMipmap(this.gl.TEXTURE_2D)
-          this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR_MIPMAP_LINEAR)
-          this.lifeLoaded()
-        }, () => {})
-      }
-      this.loadImage(this.o.depthSrc).then((img) => this.upload(this.dtex, img, 1, false), () => {})
-      const cut = this.o.cutout
-      if (cut) {
-        gl.uniform4f(this.loc.uCutRect, cut.rect.x, cut.rect.y, cut.rect.w, cut.rect.h)
-        gl.uniform1f(this.loc.uCutDepth, cut.depth)
-        this.loadImage(cut.src).then((img) => {
-          if (!this.gl || this.disposed) return
-          this.upload(this.ctex, img, 2, true)
-          this.cutReady = true
-          this.gl.uniform1f(this.loc.uCutOn, 1)
-        }, () => {})
-      }
-    } catch (err) {
-      console.warn('Room WebGL unavailable, using a flat image', err)
-      this.gl = null
-    }
-  }
-
-  /** The window comes alive once both its mask and the sasquatch are in. */
-  private lifeLoaded() {
-    if (!this.gl || this.disposed) return
-    if (++this.lifeReady === 2) this.gl.uniform1f(this.loc.uLife, 1)
-  }
-
-  private makeTexture() {
-    const gl = this.gl!
-    const t = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, t)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    return t
-  }
-
-  private loadImage(src: string) {
-    return new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image()
-      img.decoding = 'async'
-      img.onload = () => resolve(img)
-      img.onerror = reject
-      img.src = src
-    })
-  }
-
-  private upload(t: WebGLTexture | null, img: HTMLImageElement, unit: number, alpha: boolean) {
-    const gl = this.gl
-    if (!gl || this.disposed) return
-    gl.activeTexture(gl.TEXTURE0 + unit)
-    gl.bindTexture(gl.TEXTURE_2D, t)
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, alpha)
-    const fmt = alpha ? gl.RGBA : gl.RGB
-    gl.texImage2D(gl.TEXTURE_2D, 0, fmt, fmt, gl.UNSIGNED_BYTE, img)
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    this.uploads++
+  /** The worker could not draw after all: pan the plain photo instead, as without WebGL. */
+  private fail() {
+    if (this.disposed || !this.gl) return
+    this.gl.dispose()
+    this.gl = null
+    this.loadedWidth = 0
+    this.pickSource()
   }
 
   /** Loads the smallest photo that stays sharp at the current canvas size. */
@@ -538,17 +285,16 @@ export class RoomView {
     if (pick.width <= this.loadedWidth) return
     this.loadedWidth = pick.width
     const img = this.o.fallback
-    const done = (el: HTMLImageElement) => {
-      if (this.gl) this.upload(this.tex, el, 0, false)
+    const done = () => {
       if (!this.ready) {
         this.ready = true
         this.o.onReady?.()
       }
     }
-    if (this.gl) this.loadImage(pick.src).then(done, () => {})
+    if (this.gl) this.gl.photo(pick.src).then(done, () => {})
     else {
       img.src = pick.src
-      img.decode?.().then(() => done(img), () => done(img))
+      img.decode?.().then(done, done)
     }
   }
 
@@ -558,7 +304,7 @@ export class RoomView {
     const best = [...this.o.sources].sort((a, b) => b.width - a.width)[0]
     if (!best || best.width <= this.loadedWidth) return
     this.loadedWidth = best.width
-    this.loadImage(best.src).then((el) => this.upload(this.tex, el, 0, false), () => {})
+    this.gl.photo(best.src).catch(() => {})
   }
 
   private resize() {
@@ -567,20 +313,33 @@ export class RoomView {
     this.w = Math.max(1, box.clientWidth)
     this.h = Math.max(1, box.clientHeight)
     this.dpr = Math.min(window.devicePixelRatio || 1, 2)
-    c.width = Math.round(this.w * this.dpr)
-    c.height = Math.round(this.h * this.dpr)
-    this.gl?.viewport(0, 0, c.width, c.height)
+    const pw = Math.round(this.w * this.dpr)
+    const ph = Math.round(this.h * this.dpr)
+    if (pw !== this.pxW || ph !== this.pxH) {
+      this.pxW = pw
+      this.pxH = ph
+      // (a canvas handed to the worker is sized there)
+      if (this.gl) this.gl.resize(pw, ph)
+      else if (!handedOver(c)) {
+        c.width = pw
+        c.height = ph
+      }
+    }
     this.pickSource()
   }
 
   /* ---------------- input ---------------- */
 
   private onVisibility = () => {
-    if (document.visibilityState === 'visible' && !this.disposed) {
-      this.last = 0
-      cancelAnimationFrame(this.raf)
-      this.raf = requestAnimationFrame(this.tick)
-    }
+    if (document.visibilityState === 'visible') this.restart()
+  }
+
+  /** Picks the loop back up after the tab was hidden or the room was scrolled out of view. */
+  private restart() {
+    if (this.disposed || document.visibilityState === 'hidden' || !this.onScreen) return
+    this.last = 0
+    cancelAnimationFrame(this.raf)
+    this.raf = requestAnimationFrame(this.tick)
   }
 
   private onDown = (e: PointerEvent) => this.beginDrag(e.clientX)
@@ -721,7 +480,7 @@ export class RoomView {
   }
 
   private tick = (now: number) => {
-    if (this.disposed || document.visibilityState === 'hidden') return
+    if (this.disposed || document.visibilityState === 'hidden' || !this.onScreen) return
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0
     this.last = now
     this.time += dt
@@ -763,26 +522,25 @@ export class RoomView {
 
     const cam = this.camera()
     const gl = this.gl
-    // fully zoomed in the frame stops moving, so only refresh it a few times a second
-    const sizeKey = `${this.o.canvas.width}x${this.o.canvas.height}x${this.uploads}`
-    const still = this.focusVal === 1 && this.focusDrawn === sizeKey && now - this.drawnAt < 250
-    if (gl && this.ready && !still) {
-      this.focusDrawn = this.focusVal === 1 ? sizeKey : ''
-      this.drawnAt = now
-
-      gl.uniform2f(this.loc.uCenter, cam.cx, cam.cy)
-      gl.uniform2f(this.loc.uSize, cam.size.x, cam.size.y)
-      gl.uniform2f(this.loc.uShift, cam.shiftX, cam.shiftY)
-      gl.uniform1f(this.loc.uDolly, cam.dolly)
-      gl.uniform1f(this.loc.uCutOn, this.cutReady ? 1 : 0)
-      if (this.lifeReady === 2) {
-        const life = this.life.at(this.lifeTime)
-        gl.uniform1f(this.loc.uTime, this.lifeTime)
-        gl.uniform4fv(this.loc.uBirds, life.birds)
-        gl.uniform1f(this.loc.uSqOn, life.sasquatch ? 1 : 0)
-        if (life.sasquatch) gl.uniform4fv(this.loc.uSqPos, life.sasquatch)
+    if (gl && this.ready) {
+      const frame: RoomFrame = {
+        cx: cam.cx,
+        cy: cam.cy,
+        sx: cam.size.x,
+        sy: cam.size.y,
+        shiftX: cam.shiftX,
+        shiftY: cam.shiftY,
+        dolly: cam.dolly,
+        lifeTime: this.lifeTime,
       }
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+      // A still camera (zoomed all the way in, or reduced motion) makes the same frame again
+      // and again; draw it only when something in it changed. 1e-6 of the photo is far below a pixel.
+      const camKey = [frame.cx, frame.cy, frame.sx, frame.sy, frame.shiftX, frame.shiftY, frame.dolly].map((v) => v.toFixed(6)).join()
+      const key = `${camKey}|${this.o.reducedMotion ? 0 : frame.lifeTime}|${this.pxW}x${this.pxH}|${this.uploads}`
+      if (key !== this.drawnKey) {
+        this.drawnKey = key
+        gl.draw(frame)
+      }
     } else if (!gl) {
       // flat fallback: position the photo so the same region shows
       const img = this.o.fallback
