@@ -9,8 +9,8 @@ export type RoomWorkerIn =
   | { type: 'init'; canvas?: OffscreenCanvas; setup: RoomGLSetup }
   | { type: 'size'; width: number; height: number }
   | { type: 'photo'; src: string; id: number }
-  /** An image's bytes, fetched by the page (null if that failed). */
-  | { type: 'blob'; src: string; blob: Blob | null }
+  /** An image the page loaded and decoded (null if that failed). */
+  | { type: 'image'; src: string; bitmap: ImageBitmap | null }
   | { type: 'frame'; frame: RoomFrame }
   | { type: 'dispose' }
 
@@ -26,24 +26,27 @@ let canvas: OffscreenCanvas | null = null
 let gl: RoomGL | null = null
 const send = (m: RoomWorkerOut) => postMessage(m)
 
-// The page fetches every image itself, as soon as it knows it needs it (as it did before the
-// worker), and passes the bytes on; the worker would otherwise only start once its own script
-// had loaded. Here they are decoded, with the options texImage2D applies to an <img>.
-const blobs = new Map<string, { promise: Promise<Blob | null>; resolve: (b: Blob | null) => void }>()
-const blobFor = (src: string) => {
-  let entry = blobs.get(src)
+// The page loads every image itself, as <img> loads at the same moment and priority as before
+// the worker (the worker would only start once its own script had loaded), and sends each one
+// over as an ImageBitmap, decoded with the options texImage2D applies to an <img>.
+const images = new Map<string, { promise: Promise<ImageBitmap | null>; resolve: (b: ImageBitmap | null) => void }>()
+const imageFor = (src: string) => {
+  let entry = images.get(src)
   if (!entry) {
-    let resolve!: (b: Blob | null) => void
-    const promise = new Promise<Blob | null>((r) => (resolve = r))
+    let resolve!: (b: ImageBitmap | null) => void
+    const promise = new Promise<ImageBitmap | null>((r) => (resolve = r))
     entry = { promise, resolve }
-    blobs.set(src, entry)
+    images.set(src, entry)
   }
   return entry
 }
-const load = async (src: string, alpha: boolean) => {
-  const blob = await blobFor(src).promise
-  if (!blob) throw new Error(`could not load ${src}`)
-  return createImageBitmap(blob, { premultiplyAlpha: alpha ? 'premultiply' : 'none', colorSpaceConversion: 'default' })
+const load = async (src: string) => {
+  const entry = imageFor(src)
+  const bitmap = await entry.promise
+  // a bitmap is uploaded once and closed; a later request (a remount) waits for a fresh one
+  images.delete(src)
+  if (!bitmap) throw new Error(`could not load ${src}`)
+  return bitmap
 }
 
 onmessage = (e: MessageEvent<RoomWorkerIn>) => {
@@ -61,8 +64,8 @@ onmessage = (e: MessageEvent<RoomWorkerIn>) => {
         send({ type: 'failed' })
       }
       break
-    case 'blob':
-      blobFor(m.src).resolve(m.blob)
+    case 'image':
+      imageFor(m.src).resolve(m.bitmap)
       break
     case 'size':
       gl?.resize(m.width, m.height)

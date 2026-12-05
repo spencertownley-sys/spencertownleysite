@@ -31,11 +31,11 @@ export interface RoomGLSetup {
 /** Image source the renderer can upload. `alpha` images come back premultiplied, or are premultiplied on upload. */
 export type ImageLoader = (src: string, alpha: boolean) => Promise<TexImageSource>
 
-/** The images RoomGL loads besides the photo (the worker's page fetches them as early as before). */
-export function roomImages(setup: RoomGLSetup): string[] {
-  const list = [setup.depthSrc]
-  if (setup.cutout) list.push(setup.cutout.src)
-  if (!setup.reducedMotion) list.push(WINDOW_MASK.src, SASQUATCH.src)
+/** The images RoomGL loads besides the photo, and whether each has alpha (the page loads them for the worker). */
+export function roomImages(setup: RoomGLSetup): { src: string; alpha: boolean }[] {
+  const list = [{ src: setup.depthSrc, alpha: false }]
+  if (setup.cutout) list.push({ src: setup.cutout.src, alpha: true })
+  if (!setup.reducedMotion) list.push({ src: WINDOW_MASK.src, alpha: false }, { src: SASQUATCH.src, alpha: true })
   return list
 }
 

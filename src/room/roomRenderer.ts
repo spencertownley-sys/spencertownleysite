@@ -66,15 +66,25 @@ class WorkerRenderer implements RoomRenderer {
     else this.post({ type: 'init', setup })
     worker.onmessage = (e: MessageEvent<RoomWorkerOut>) => this.receive(e.data)
     worker.onerror = () => this.ev.onFail()
-    for (const src of roomImages(setup)) this.fetch(src)
+    for (const { src, alpha } of roomImages(setup)) this.load(src, alpha)
   }
 
-  /** Fetches an image here, right away, and hands its bytes to the worker. */
-  private fetch(src: string) {
-    fetch(src)
-      .then((r) => (r.ok ? r.blob() : null))
+  /**
+   * Loads an image here, with an <img> as before (same moment, same low priority, so it never
+   * competes with the page's text, fonts and code), and hands it to the worker as an
+   * ImageBitmap with the options texImage2D would apply to the <img>.
+   */
+  private load(src: string, alpha: boolean) {
+    const img = new Image()
+    img.decoding = 'async'
+    new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve()
+      img.onerror = reject
+      img.src = src
+    })
+      .then(() => createImageBitmap(img, { premultiplyAlpha: alpha ? 'premultiply' : 'none', colorSpaceConversion: 'default' }))
       .catch(() => null)
-      .then((blob) => this.post({ type: 'blob', src, blob }))
+      .then((bitmap) => this.post({ type: 'image', src, bitmap }, bitmap ? [bitmap] : []))
   }
 
   private post(m: RoomWorkerIn, transfer: Transferable[] = []) {
@@ -110,7 +120,7 @@ class WorkerRenderer implements RoomRenderer {
   photo(src: string) {
     const id = ++this.nextId
     this.post({ type: 'photo', src, id })
-    this.fetch(src)
+    this.load(src, false)
     return new Promise<void>((resolve) => this.waits.set(id, resolve))
   }
 
