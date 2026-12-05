@@ -18,10 +18,15 @@ Personal portfolio for Spencer Townley. Two toggleable experiences over the same
 ```bash
 npm install
 npm run dev        # local dev server
-npm run build      # typecheck, build to dist/, precompress (br + gz)
+npm run build      # typecheck, build to dist/, prerender page text, sitemap, precompress (br + gz)
 npm start          # serve dist/ on $PORT (defaults to 3000)
 npm run lint
+npm test           # after a build: checks what each route serves without JavaScript
 ```
+
+## Prerendered page text
+
+Every route also ships its text as plain HTML, so search engines, link previews and AI crawlers read real content without running JavaScript. `scripts/prerender.mjs` (part of `npm run build`) renders `src/prerender/entry.tsx` for each path in `routes.mjs` into `prerender/pages.json` (outside `dist/`, never served as a file), and `server.mjs` puts that HTML inside `#root` and the page's JSON-LD (`src/prerender/jsonld.ts`) in the head. The section text comes from the same panel components the app renders, so editing `src/content/site.ts` updates both. The snapshot is hidden until the app replaces it on its first render, so visitors see no change; with JavaScript off, a `<noscript>` style in `index.html` shows it as a plain page. A new route needs an entry in `routes.mjs`, a section in `site.ts`, and a line in `tests/prerender.test.mjs`; the build fails if `routes.mjs` and `site.ts` disagree.
 
 ## Editing content
 
