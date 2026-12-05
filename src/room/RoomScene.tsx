@@ -20,7 +20,9 @@ export function useRoomView(opts: { interactive: boolean; intro?: boolean; onFra
   const frame = useRef(opts.onFrame)
   const reduced = useReducedMotion()
   const [ready, setReady] = useState(false)
-  const flat = !supportsWebGL()
+  // WebGL can also turn out unusable once the renderer starts (a worker that cannot draw)
+  const [noGL, setNoGL] = useState(false)
+  const flat = noGL || !supportsWebGL()
   const { interactive, intro = false } = opts
 
   useEffect(() => {
@@ -44,6 +46,7 @@ export function useRoomView(opts: { interactive: boolean; intro?: boolean; onFra
       reducedMotion: reduced,
       onFrame: (s, z, f) => frame.current?.(s, z, f),
       onReady: () => setReady(true),
+      onFlat: () => setNoGL(true),
     })
     view.current = v
     return () => {

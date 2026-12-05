@@ -3,9 +3,12 @@
 // then happens here, so slow GPUs (and software WebGL) cannot block scrolling, input or
 // the hotspots. Messages are described by RoomWorkerIn / RoomWorkerOut.
 
+import { canDrawHere } from '../lib/offscreen'
 import { RoomGL, type RoomFrame, type RoomGLSetup } from './roomGL'
 
 export type RoomWorkerIn =
+  /** Asked before the canvas is handed over: can this worker draw with WebGL? */
+  | { type: 'probe'; context: 'webgl' | 'webgl2' }
   | { type: 'init'; canvas?: OffscreenCanvas; setup: RoomGLSetup }
   | { type: 'size'; width: number; height: number }
   | { type: 'photo'; src: string; id: number }
@@ -15,6 +18,7 @@ export type RoomWorkerIn =
   | { type: 'dispose' }
 
 export type RoomWorkerOut =
+  | { type: 'probe'; ok: boolean }
   | { type: 'failed' }
   | { type: 'uploaded' }
   | { type: 'photo'; id: number }
@@ -52,6 +56,9 @@ const load = async (src: string) => {
 onmessage = (e: MessageEvent<RoomWorkerIn>) => {
   const m = e.data
   switch (m.type) {
+    case 'probe':
+      send({ type: 'probe', ok: canDrawHere(m.context) })
+      break
     case 'init':
       if (m.canvas) canvas = m.canvas
       gl?.dispose()

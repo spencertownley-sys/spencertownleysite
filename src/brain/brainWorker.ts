@@ -2,10 +2,13 @@
 // the OffscreenCanvas that brainHost.ts hands over. The page forwards the size, pointer and
 // visibility; the worker sends back where the nodes are after each frame for the labels.
 
+import { canDrawHere } from '../lib/offscreen'
 import { BrainGL } from './brainGL'
 import { brainNodes, type FrameInfo } from './nodes'
 
 export type BrainWorkerIn =
+  /** Asked before the canvas is handed over: can this worker draw with WebGL? */
+  | { type: 'probe'; context: 'webgl' | 'webgl2' }
   | { type: 'init'; canvas?: OffscreenCanvas; dpr: number; width: number; height: number; quality: 'high' | 'low'; reducedMotion: boolean; visible: boolean }
   | { type: 'size'; width: number; height: number }
   | { type: 'paused'; paused: boolean }
@@ -13,7 +16,7 @@ export type BrainWorkerIn =
   | { type: 'visible'; visible: boolean }
   | { type: 'dispose' }
 
-export type BrainWorkerOut = { type: 'frame'; frame: FrameInfo } | { type: 'failed' }
+export type BrainWorkerOut = { type: 'probe'; ok: boolean } | { type: 'frame'; frame: FrameInfo } | { type: 'failed' }
 
 // The same OffscreenCanvas stays with this worker for its whole life (see lib/offscreen.ts).
 let canvas: OffscreenCanvas | null = null
@@ -23,6 +26,9 @@ const send = (m: BrainWorkerOut) => postMessage(m)
 onmessage = (e: MessageEvent<BrainWorkerIn>) => {
   const m = e.data
   switch (m.type) {
+    case 'probe':
+      send({ type: 'probe', ok: canDrawHere(m.context) })
+      break
     case 'init':
       if (m.canvas) canvas = m.canvas
       brain?.dispose()

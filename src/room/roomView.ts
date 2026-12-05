@@ -79,6 +79,8 @@ export interface RoomViewOptions {
   intro: boolean
   onFrame?: (spots: ProjectedSpot[], zones: ProjectedZone[], focus: FocusFrame) => void
   onReady?: () => void
+  /** WebGL turned out unusable (the worker or the page could not draw): show the flat photo. */
+  onFlat?: () => void
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
@@ -159,8 +161,9 @@ export class RoomView {
   private focusFit: ((w: number, h: number) => { x: number; y: number; w: number; h: number }) | null = null
   /** A screen inside the focus rect (the TV glass) that overlays follow while the camera flies. */
   private focusScreen: { rect: { x: number; y: number; w: number; h: number }; depth: number } | null = null
-  /** Everything the last drawn frame depended on; an identical frame (a still camera) is not drawn again. */
+  /** Everything the last drawn frame depended on; a still camera repeats it (see tick). */
   private drawnKey = ''
+  private drawnAt = 0
   /** Bumped on every texture upload, so a sharper photo arriving mid-zoom gets drawn. */
   private uploads = 0
   /** Drawing buffer size in device pixels. */
@@ -177,6 +180,7 @@ export class RoomView {
         onFail: () => this.fail(),
       },
     )
+    if (!this.gl) o.onFlat?.()
     const box = o.canvas.parentElement ?? o.canvas
     this.ro = new ResizeObserver(() => this.resize())
     this.ro.observe(box)
@@ -272,6 +276,7 @@ export class RoomView {
     this.gl.dispose()
     this.gl = null
     this.loadedWidth = 0
+    this.o.onFlat?.()
     this.pickSource()
   }
 
@@ -534,11 +539,16 @@ export class RoomView {
         lifeTime: this.lifeTime,
       }
       // A still camera (zoomed all the way in, or reduced motion) makes the same frame again
-      // and again; draw it only when something in it changed. 1e-6 of the photo is far below a pixel.
+      // and again. In a worker it is only redrawn a few times a second; on the page, as before
+      // the worker, only while zoomed all the way in. Not never: WebKit can drop a WebGL frame
+      // drawn while the canvas was hidden (it fades in, or comes back from the Brain), and a
+      // redraw brings it back. 1e-6 of the photo is far below a pixel.
       const camKey = [frame.cx, frame.cy, frame.sx, frame.sy, frame.shiftX, frame.shiftY, frame.dolly].map((v) => v.toFixed(6)).join()
       const key = `${camKey}|${this.o.reducedMotion ? 0 : frame.lifeTime}|${this.pxW}x${this.pxH}|${this.uploads}`
-      if (key !== this.drawnKey) {
+      const still = key === this.drawnKey && now - this.drawnAt < 250 && (gl.keepsFrame || this.focusVal === 1)
+      if (!still) {
         this.drawnKey = key
+        this.drawnAt = now
         gl.draw(frame)
       }
     } else if (!gl) {

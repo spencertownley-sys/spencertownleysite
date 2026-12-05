@@ -61,18 +61,31 @@ function usePulse() {
 }
 
 /** Starts the WebGL brain on a canvas, falling back to the flat artwork if WebGL is unavailable. */
-function useBrainGL(canvas: React.RefObject<HTMLCanvasElement | null>, quality: 'high' | 'low', onFrame?: (f: FrameInfo) => void) {
+function useBrainGL(canvas: React.RefObject<HTMLCanvasElement | null>, quality: 'high' | 'low', onFrame?: (f: FrameInfo) => void, onFail?: () => void) {
   const reduced = useReducedMotion()
   const gl = useRef<BrainHandle | null>(null)
   const frame = useRef(onFrame)
-  const failed = !supportsWebGL()
+  const lost = useRef(onFail)
+  // WebGL can also turn out unusable once the brain starts (a worker that cannot draw)
+  const [noGL, setNoGL] = useState(false)
+  const failed = noGL || !supportsWebGL()
   useEffect(() => {
     frame.current = onFrame
+    lost.current = onFail
   })
   useEffect(() => {
     const el = canvas.current
     if (!el) return
-    gl.current = startBrain({ canvas: el, quality, reducedMotion: reduced, onFrame: (f) => frame.current?.(f) })
+    gl.current = startBrain({
+      canvas: el,
+      quality,
+      reducedMotion: reduced,
+      onFrame: (f) => frame.current?.(f),
+      onFail: () => {
+        setNoGL(true)
+        lost.current?.()
+      },
+    })
     return () => {
       gl.current?.dispose()
       gl.current = null
@@ -83,8 +96,9 @@ function useBrainGL(canvas: React.RefObject<HTMLCanvasElement | null>, quality: 
 
 export default function BrainScene(props: Props) {
   const compact = useMediaQuery(BRAIN_COMPACT_QUERY)
+  const [failed, setFailed] = useState(false)
   // Without WebGL there is nothing to pin labels to, so use the stacked list everywhere.
-  return compact || !supportsWebGL() ? <BrainList {...props} /> : <BrainStage {...props} />
+  return compact || failed || !supportsWebGL() ? <BrainList {...props} /> : <BrainStage {...props} onFail={() => setFailed(true)} />
 }
 
 interface NodeEls {
@@ -97,7 +111,7 @@ interface NodeEls {
   h?: number
 }
 
-function BrainStage({ onOpen, panelOpen }: Props) {
+function BrainStage({ onOpen, panelOpen, onFail }: Props & { onFail: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const els = useRef<Record<string, NodeEls>>({})
   const hovering = useRef<string | null>(null)
@@ -202,7 +216,7 @@ function BrainStage({ onOpen, panelOpen }: Props) {
     }
   }, [])
 
-  const { gl, failed } = useBrainGL(canvas, 'high', onFrame)
+  const { gl, failed } = useBrainGL(canvas, 'high', onFrame, onFail)
 
   const partsFor = (id: SectionId): Parts => {
     const e = els.current[id] ?? {}

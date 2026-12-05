@@ -4,7 +4,7 @@
 // and runs on the page, as before. Either way this side owns the DOM: the canvas size, the
 // pointer, the tab's visibility, and the per-frame node positions for the labels.
 
-import { claimWorker, handedOver, offscreenWebGL, ownsWorker, releaseWorker } from '../lib/offscreen'
+import { handedOver, handOver, offscreenFailed, offscreenWebGL, ownsWorker, probeWorker, reclaimWorker, releaseWorker } from '../lib/offscreen'
 import type { BrainGL } from './brainGL'
 import type { BrainWorkerIn, BrainWorkerOut } from './brainWorker'
 import { brainNodes, type FrameInfo } from './nodes'
@@ -15,6 +15,8 @@ export interface BrainOptions {
   quality: 'high' | 'low'
   reducedMotion: boolean
   onFrame?: (f: FrameInfo) => void
+  /** WebGL turned out unusable once the brain started; show the artwork instead. */
+  onFail?: () => void
 }
 
 /** The page-side controls of a running brain. */
@@ -37,19 +39,66 @@ export function warmBrainWorker() {
   fetch(brainWorkerUrl).catch(() => {})
 }
 
+type Init = Omit<Extract<BrainWorkerIn, { type: 'init' }>, 'type' | 'canvas'>
+
 class WorkerTarget implements Target {
-  private worker: Worker
-  constructor(private canvas: HTMLCanvasElement, init: Omit<Extract<BrainWorkerIn, { type: 'init' }>, 'type' | 'canvas'>, onFrame: (f: FrameInfo) => void) {
-    const { worker, offscreen } = claimWorker(canvas, this, () => new Worker(brainWorkerUrl, { type: 'module', name: 'brain' }))
-    this.worker = worker
-    worker.onmessage = (e: MessageEvent<BrainWorkerOut>) => {
-      if (e.data.type === 'frame') onFrame(e.data.frame)
+  private worker: Worker | null
+  /** Messages held back while the worker is asked whether it can draw (see probeWorker). */
+  private queue: BrainWorkerIn[] | null = null
+  private disposed = false
+  /**
+   * `init` gives the settings at the moment the worker starts drawing. `refused` runs if a new
+   * worker cannot draw (the canvas is untouched, so the page can); `failed` if it had the
+   * canvas and could not draw on it.
+   */
+  constructor(
+    private canvas: HTMLCanvasElement,
+    init: () => Init,
+    onFrame: (f: FrameInfo) => void,
+    refused: () => void,
+    failed: () => void,
+  ) {
+    const listen = (worker: Worker) => {
+      worker.onmessage = (e: MessageEvent<BrainWorkerOut>) => {
+        if (e.data.type === 'frame') onFrame(e.data.frame)
+        else if (e.data.type === 'failed') failed()
+      }
     }
-    if (offscreen) this.post({ type: 'init', canvas: offscreen, ...init }, [offscreen])
-    else this.post({ type: 'init', ...init })
+    if (handedOver(canvas)) {
+      // a new brain on a canvas the worker already has (React remounted it)
+      this.worker = reclaimWorker(canvas, this)
+      listen(this.worker)
+      this.post({ type: 'init', ...init() })
+      return
+    }
+    const worker = new Worker(brainWorkerUrl, { type: 'module', name: 'brain' })
+    this.worker = worker
+    this.queue = []
+    listen(worker)
+    probeWorker(worker, 'webgl2').then((ok) => {
+      const queue = this.queue ?? []
+      this.queue = null
+      let offscreen: OffscreenCanvas | null = null
+      if (ok && !this.disposed) {
+        try {
+          offscreen = handOver(canvas, worker, this)
+        } catch (err) {
+          console.warn('Brain worker unavailable, drawing on the page', err)
+        }
+      }
+      if (!offscreen) {
+        worker.terminate()
+        this.worker = null
+        if (!this.disposed) refused()
+        return
+      }
+      worker.postMessage({ type: 'init', canvas: offscreen, ...init() } satisfies BrainWorkerIn, [offscreen])
+      for (const m of queue) worker.postMessage(m)
+    })
   }
-  private post(m: BrainWorkerIn, transfer: Transferable[] = []) {
-    this.worker.postMessage(m, transfer)
+  private post(m: BrainWorkerIn) {
+    if (this.queue) this.queue.push(m)
+    else this.worker?.postMessage(m)
   }
   resize(width: number, height: number) {
     this.post({ type: 'size', width, height })
@@ -64,7 +113,10 @@ class WorkerTarget implements Target {
     this.post({ type: 'visible', visible })
   }
   dispose() {
-    if (!ownsWorker(this.canvas, this)) return
+    if (this.disposed) return
+    this.disposed = true
+    // still being asked: the answer stops the worker
+    if (this.queue || !this.worker || !ownsWorker(this.canvas, this)) return
     this.post({ type: 'dispose' })
     releaseWorker(this.canvas, this)
   }
@@ -81,19 +133,16 @@ export function startBrain(opts: BrainOptions): BrainHandle {
   let paused = false
   let dragging = false
 
-  if (handedOver(canvas) || offscreenWebGL()) {
-    try {
-      target = new WorkerTarget(
-        canvas,
-        { dpr: window.devicePixelRatio || 1, ...size(), quality: opts.quality, reducedMotion: opts.reducedMotion, visible: visible() },
-        onFrame,
-      )
-    } catch (err) {
-      if (!handedOver(canvas)) console.warn('Brain worker unavailable, drawing on the page', err)
-    }
+  // WebGL could not be used after all: show the artwork instead
+  const fail = () => {
+    if (disposed) return
+    target?.dispose()
+    target = null
+    opts.onFail?.()
   }
-  if (!target && !handedOver(canvas)) {
-    // no worker: load the renderer and run it here
+
+  // no worker: load the renderer and run it here
+  const drawHere = () =>
     import('./brainGL').then(
       ({ BrainGL }) => {
         if (disposed) return
@@ -102,6 +151,7 @@ export function startBrain(opts: BrainOptions): BrainHandle {
           gl = new BrainGL({ canvas, dpr: window.devicePixelRatio || 1, ...size(), nodes: brainNodes, quality: opts.quality, reducedMotion: opts.reducedMotion, onFrame })
         } catch (err) {
           console.warn('WebGL brain could not start', err)
+          fail()
           return
         }
         gl.setVisible(visible())
@@ -110,7 +160,27 @@ export function startBrain(opts: BrainOptions): BrainHandle {
       },
       (err) => console.warn('WebGL brain could not load', err),
     )
+
+  if (handedOver(canvas) || offscreenWebGL()) {
+    try {
+      target = new WorkerTarget(
+        canvas,
+        () => ({ dpr: window.devicePixelRatio || 1, ...size(), quality: opts.quality, reducedMotion: opts.reducedMotion, visible: visible() }),
+        onFrame,
+        () => {
+          target = null
+          drawHere()
+        },
+        () => {
+          offscreenFailed()
+          fail()
+        },
+      )
+    } catch (err) {
+      if (!handedOver(canvas)) console.warn('Brain worker unavailable, drawing on the page', err)
+    }
   }
+  if (!target && !handedOver(canvas)) drawHere()
 
   const ro = new ResizeObserver(() => {
     const s = size()

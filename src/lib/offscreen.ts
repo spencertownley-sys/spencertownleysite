@@ -26,6 +26,50 @@ export function offscreenWebGL(): boolean {
   return supported
 }
 
+/** A worker could not draw after all; later scenes draw on the page instead. */
+export function offscreenFailed() {
+  supported = false
+}
+
+/**
+ * Worker side: whether this worker can make a `context` context on an OffscreenCanvas.
+ * The page's check above is not enough on its own: some browsers (WebKit builds among them)
+ * offer WebGL on an OffscreenCanvas on the page but not inside a worker.
+ */
+export function canDrawHere(context: 'webgl' | 'webgl2'): boolean {
+  try {
+    const gl = new OffscreenCanvas(1, 1).getContext(context) as WebGLRenderingContext | null
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    return !!gl
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Asks a new worker whether it can draw with `context` itself (it answers a `probe` message
+ * with canDrawHere). The canvas is only handed over after a yes, so on a no the page can still
+ * draw on it as before. A no, or a worker that fails to start, also turns offscreenWebGL() off
+ * for the rest of the visit.
+ */
+export function probeWorker(worker: Worker, context: 'webgl' | 'webgl2'): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = (ok: boolean) => {
+      worker.removeEventListener('message', onMessage)
+      worker.removeEventListener('error', onError)
+      if (!ok) supported = false
+      resolve(ok)
+    }
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'probe') done(!!e.data.ok)
+    }
+    const onError = () => done(false)
+    worker.addEventListener('message', onMessage)
+    worker.addEventListener('error', onError)
+    worker.postMessage({ type: 'probe', context })
+  })
+}
+
 interface Host {
   worker: Worker
   owner: object | null
@@ -43,28 +87,23 @@ const hosts = new WeakMap<HTMLCanvasElement, Host>()
 export const handedOver = (canvas: HTMLCanvasElement) => hosts.has(canvas)
 
 /**
- * The worker that draws on `canvas`, made with `create` the first time. `offscreen` is the
- * canvas to send it in the first message (transfer it); it is null when the worker already has
- * it. Throws, leaving the canvas untouched, if the canvas cannot be handed over.
+ * Hands `canvas` to `worker` (after probeWorker said yes), for `owner` to draw with. Returns the
+ * canvas to send in the worker's first message (transfer it). Throws, leaving the canvas
+ * untouched, if it cannot be handed over.
  */
-export function claimWorker(canvas: HTMLCanvasElement, owner: object, create: () => Worker) {
-  const host = hosts.get(canvas)
-  if (host) {
-    if (host.dead) throw new Error('the worker for this canvas was shut down')
-    window.clearTimeout(host.kill)
-    host.owner = owner
-    return { worker: host.worker, offscreen: null }
-  }
-  const worker = create()
-  let offscreen: OffscreenCanvas
-  try {
-    offscreen = canvas.transferControlToOffscreen()
-  } catch (err) {
-    worker.terminate()
-    throw err
-  }
+export function handOver(canvas: HTMLCanvasElement, worker: Worker, owner: object): OffscreenCanvas {
+  const offscreen = canvas.transferControlToOffscreen()
   hosts.set(canvas, { worker, owner, kill: 0, dead: false })
-  return { worker, offscreen }
+  return offscreen
+}
+
+/** The worker that already has `canvas` (a scene restarted on the same element); `owner` takes it over. */
+export function reclaimWorker(canvas: HTMLCanvasElement, owner: object): Worker {
+  const host = hosts.get(canvas)
+  if (!host || host.dead) throw new Error('the worker for this canvas was shut down')
+  window.clearTimeout(host.kill)
+  host.owner = owner
+  return host.worker
 }
 
 /** True while `owner` is the one using the canvas's worker (a newer scene may have taken it). */

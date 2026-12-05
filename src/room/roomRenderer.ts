@@ -4,7 +4,7 @@
 // picture is the same either way.
 
 import { RoomGL, roomImages, type RoomFrame, type RoomGLSetup } from './roomGL'
-import { claimWorker, handedOver, offscreenWebGL, ownsWorker, releaseWorker } from '../lib/offscreen'
+import { handedOver, handOver, offscreenFailed, offscreenWebGL, ownsWorker, probeWorker, reclaimWorker, releaseWorker } from '../lib/offscreen'
 import type { RoomWorkerIn, RoomWorkerOut } from './roomWorker'
 
 export interface RoomRenderer {
@@ -13,6 +13,8 @@ export interface RoomRenderer {
   /** Resolves once the photo is uploaded and can be drawn. */
   photo(src: string): Promise<void>
   draw(frame: RoomFrame): void
+  /** True when there is no need to redraw a still frame every frame (it draws in a worker). */
+  readonly keepsFrame: boolean
   dispose(): void
 }
 
@@ -27,6 +29,7 @@ export interface RendererEvents {
 /** The page's own canvas, drawn on the main thread, with <img> decoding as before. */
 class LocalRenderer implements RoomRenderer {
   private gl: RoomGL
+  readonly keepsFrame = false
   constructor(canvas: HTMLCanvasElement, setup: RoomGLSetup, ev: RendererEvents) {
     const load = (src: string) =>
       new Promise<HTMLImageElement>((resolve, reject) => {
@@ -56,17 +59,87 @@ class WorkerRenderer implements RoomRenderer {
   private busy = false
   private pending: RoomFrame | null = null
   private waits = new Map<number, () => void>()
+  /** Photos asked for and not yet uploaded, by request id. */
+  private asked = new Map<number, string>()
   private nextId = 0
-  private worker: Worker
+  private worker: Worker | null
+  /** Messages held back while the worker is asked whether it can draw (see probeWorker). */
+  private queue: { m: RoomWorkerIn; transfer: Transferable[] }[] | null = null
+  /** The page's own renderer, used when the worker turned out unable to draw. */
+  private local: RoomRenderer | null = null
+  private size: [number, number] | null = null
+  private disposed = false
 
-  constructor(private canvas: HTMLCanvasElement, setup: RoomGLSetup, private ev: RendererEvents) {
-    const { worker, offscreen } = claimWorker(canvas, this, () => new Worker(new URL('./roomWorker.ts', import.meta.url), { type: 'module', name: 'room' }))
-    this.worker = worker
-    if (offscreen) this.post({ type: 'init', canvas: offscreen, setup }, [offscreen])
-    else this.post({ type: 'init', setup })
-    worker.onmessage = (e: MessageEvent<RoomWorkerOut>) => this.receive(e.data)
-    worker.onerror = () => this.ev.onFail()
+  get keepsFrame() {
+    return !this.local
+  }
+
+  constructor(private canvas: HTMLCanvasElement, private setup: RoomGLSetup, private ev: RendererEvents) {
+    if (handedOver(canvas)) {
+      // a new scene on a canvas the worker already has (React remounted it)
+      this.worker = reclaimWorker(canvas, this)
+      this.listen(this.worker)
+      this.post({ type: 'init', setup })
+    } else {
+      const worker = new Worker(new URL('./roomWorker.ts', import.meta.url), { type: 'module', name: 'room' })
+      this.worker = worker
+      this.queue = []
+      this.listen(worker)
+      probeWorker(worker, 'webgl').then((ok) => this.probed(worker, ok))
+    }
     for (const { src, alpha } of roomImages(setup)) this.load(src, alpha)
+  }
+
+  private listen(worker: Worker) {
+    worker.onmessage = (e: MessageEvent<RoomWorkerOut>) => this.receive(e.data)
+    // (while it is being asked, probeWorker handles a worker that fails to start)
+    worker.onerror = () => {
+      if (!this.queue && !this.local) this.failed()
+    }
+  }
+
+  /** The worker answered: hand it the canvas, or draw on the page if it cannot draw. */
+  private probed(worker: Worker, ok: boolean) {
+    const queue = this.queue ?? []
+    this.queue = null
+    let offscreen: OffscreenCanvas | null = null
+    if (ok && !this.disposed) {
+      try {
+        offscreen = handOver(this.canvas, worker, this)
+      } catch (err) {
+        console.warn('Room worker unavailable, drawing on the page', err)
+      }
+    }
+    if (!offscreen) {
+      for (const q of queue) for (const t of q.transfer) (t as ImageBitmap).close?.()
+      worker.terminate()
+      this.worker = null
+      if (!this.disposed) this.drawHere()
+      return
+    }
+    worker.postMessage({ type: 'init', canvas: offscreen, setup: this.setup } satisfies RoomWorkerIn, [offscreen])
+    for (const q of queue) worker.postMessage(q.m, q.transfer)
+  }
+
+  /** Draw on the page's canvas instead, exactly as browsers without OffscreenCanvas do. */
+  private drawHere() {
+    this.busy = false
+    this.pending = null
+    try {
+      this.local = new LocalRenderer(this.canvas, this.setup, this.ev)
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'webgl')) console.warn('Room WebGL unavailable, using a flat image', err)
+      this.ev.onFail()
+      return
+    }
+    if (this.size) this.local.resize(...this.size)
+    for (const [id, src] of this.asked) this.local.photo(src).then(() => this.settle(id), () => {})
+  }
+
+  /** The worker had the canvas but could not draw on it. */
+  private failed() {
+    offscreenFailed()
+    this.ev.onFail()
   }
 
   /**
@@ -84,11 +157,22 @@ class WorkerRenderer implements RoomRenderer {
     })
       .then(() => createImageBitmap(img, { premultiplyAlpha: alpha ? 'premultiply' : 'none', colorSpaceConversion: 'default' }))
       .catch(() => null)
-      .then((bitmap) => this.post({ type: 'image', src, bitmap }, bitmap ? [bitmap] : []))
+      .then((bitmap) => {
+        // drawing on the page after all: it loads its own images
+        if (!this.worker) return bitmap?.close()
+        this.post({ type: 'image', src, bitmap }, bitmap ? [bitmap] : [])
+      })
   }
 
   private post(m: RoomWorkerIn, transfer: Transferable[] = []) {
-    this.worker.postMessage(m, transfer)
+    if (this.queue) this.queue.push({ m, transfer })
+    else this.worker?.postMessage(m, transfer)
+  }
+
+  private settle(id: number) {
+    this.waits.get(id)?.()
+    this.waits.delete(id)
+    this.asked.delete(id)
   }
 
   private receive(m: RoomWorkerOut) {
@@ -104,21 +188,24 @@ class WorkerRenderer implements RoomRenderer {
         this.ev.onUpload()
         break
       case 'photo':
-        this.waits.get(m.id)?.()
-        this.waits.delete(m.id)
+        this.settle(m.id)
         break
       case 'failed':
-        this.ev.onFail()
+        this.failed()
         break
     }
   }
 
   resize(width: number, height: number) {
-    this.post({ type: 'size', width, height })
+    this.size = [width, height]
+    if (this.local) this.local.resize(width, height)
+    else this.post({ type: 'size', width, height })
   }
 
   photo(src: string) {
+    if (this.local) return this.local.photo(src)
     const id = ++this.nextId
+    this.asked.set(id, src)
     this.post({ type: 'photo', src, id })
     this.load(src, false)
     return new Promise<void>((resolve) => this.waits.set(id, resolve))
@@ -126,6 +213,7 @@ class WorkerRenderer implements RoomRenderer {
 
   /** Only one frame is in flight; while the worker is busy, the newest frame waits and older ones are dropped. */
   draw(frame: RoomFrame) {
+    if (this.local) return this.local.draw(frame)
     if (this.busy) {
       this.pending = frame
       return
@@ -135,7 +223,11 @@ class WorkerRenderer implements RoomRenderer {
   }
 
   dispose() {
-    if (!ownsWorker(this.canvas, this)) return
+    if (this.disposed) return
+    this.disposed = true
+    if (this.local) return this.local.dispose()
+    // still being asked: probed() stops the worker
+    if (this.queue || !this.worker || !ownsWorker(this.canvas, this)) return
     this.post({ type: 'dispose' })
     releaseWorker(this.canvas, this)
   }
