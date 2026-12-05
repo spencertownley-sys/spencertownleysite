@@ -150,3 +150,19 @@ test('the snapshot stays hidden until the app replaces it, and shows without Jav
   assert.match(head, /<style>\s*#prerender\s*\{\s*display:\s*none;?\s*\}/)
   assert.match(head, /<noscript>\s*<style>[^<]*#prerender\s*\{[^}]*display:\s*block/)
 })
+
+test('the Room and Brain workers are served as same-origin scripts under the CSP', async () => {
+  const { readdirSync } = await import('node:fs')
+  const assets = readdirSync(`${root}dist/assets`)
+  for (const name of ['roomWorker', 'brainWorker']) {
+    const file = assets.find((f) => f.startsWith(`${name}-`) && f.endsWith('.js'))
+    assert.ok(file, `${name} chunk missing`)
+    const res = await fetch(`${origin}/assets/${file}`)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('content-type'), /javascript/)
+    // workers fall back to script-src ('self'); a worker-src or blob: policy is not needed
+    const csp = res.headers.get('content-security-policy') ?? ''
+    assert.match(csp, /script-src 'self'/)
+    assert.doesNotMatch(csp, /worker-src/)
+  }
+})
