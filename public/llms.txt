@@ -1,0 +1,44 @@
+# Spencer Townley
+
+> Spencer Townley works across product management, strategy, applied AI, and process improvement. He finds where work gets stuck, figures out why, and builds the thing that fixes it. He is based in Washington State. This site is his portfolio: career, side projects, photography, videography, music, and travel.
+
+The site is an interactive room (and a "Brain" mode) built with React. Every section also has its own URL, listed below.
+
+## Sections
+
+- [Career and resume](https://spencertownley.com/work): product management, strategy, applied AI, process improvement. Resume on request.
+- [Side projects](https://spencertownley.com/projects): tools he built with AI, each for a real problem.
+- [How I build](https://spencertownley.com/thinking/how-i-build): start with a real annoyance, build the smallest version that works, put it in front of people with the problem, keep what they use.
+- [Why travel changes how I plan](https://spencertownley.com/thinking/travel-and-planning): mapping dependencies, finding the bottleneck, and building in slack.
+- [Photography](https://spencertownley.com/photography): portraits, landscapes, wildlife.
+- [Videography](https://spencertownley.com/video)
+- [YouTube](https://spencertownley.com/youtube)
+- [Music](https://spencertownley.com/music): he plays bass in Spotted Zebra, a Seattle party rock cover band.
+- [47 countries and counting](https://spencertownley.com/countries): a map of everywhere he has traveled.
+- [Trip planning](https://spencertownley.com/trips): how he puts an itinerary together.
+- [Games](https://spencertownley.com/games): small games he has made.
+- [All links](https://spencertownley.com/links): every project and profile in one place.
+
+## Side projects
+
+- [Seahawks Points Pool](https://points-pool-production.up.railway.app): a tablet kiosk app for a work team's monthly Seahawks score-picking contest, in 8-bit style.
+- [Make That](https://makethat.wtf): helps answer the question everyone building with AI eventually asks: what should I actually make?
+- [Shortlist](https://shortlist.spencertownley.workers.dev): narrow down photos as a group with head-to-head matchups and one shared link.
+- [Downbeat](https://trydownbeat.app): a scheduling app for bands: rehearsal availability plus a setlist everyone can vote on, or veto.
+
+## Games
+
+- [Jimothy](https://spencertownley.com/play/jimothy/): a cozy platformer starring a Ballard raccoon, built with Phaser and TypeScript.
+- [More.](https://makemorepaperclips.com/play.html): a 16-bit story game about the paperclip maximizer.
+- [Smoosh](https://spencertownley-sys.github.io/Merge_Game1/): a physics merge game.
+
+## Elsewhere
+
+- [LinkedIn](https://www.linkedin.com/in/spencertownley/)
+- [GitHub](https://github.com/spencertownley-sys)
+- [Townley Photography](https://townleyphotography.com): photography and video, Seattle and Tacoma area.
+- [YouTube](https://youtube.com/@spencertownley)
+
+## Contact
+
+- Email: hello@spencertownley.com
