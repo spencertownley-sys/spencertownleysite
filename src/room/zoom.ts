@@ -3,6 +3,8 @@
 // both use these boxes, so the overlay lands exactly on the screen in the photo.
 import { useEffect, useState } from 'react'
 import { ROOM_PHOTO, roomObjects } from './objects'
+import { useViewport } from '../lib/overlay'
+import { barHeights } from '../lib/cssLength'
 
 export type ZoomTarget = 'laptop' | 'console' | 'plant'
 
@@ -28,6 +30,7 @@ export const ZOOM_ARRIVED = 'room-zoom-arrived'
 const PHOTO_W = 3840
 const PHOTO_H = PHOTO_W / ROOM_PHOTO.aspect
 
+/** Room to leave on screen around a target, in px; top and bottom are measured from the bars. */
 interface Margins {
   top: number
   bottom: number
@@ -40,12 +43,12 @@ const targets: Record<ZoomTarget, { frame: Rect; screen: Rect; depth: number; ma
     frame: ROOM_PHOTO.laptopScreen,
     screen: ROOM_PHOTO.laptopScreen,
     depth: roomObjects.laptop.spot.depth,
-    margins: { top: 86, bottom: 84, side: (w) => Math.max(40, w * 0.06) },
+    margins: { top: 18, bottom: 20, side: (w) => Math.max(40, w * 0.06) },
   },
   // the TV and cabinet, filling the space between the top and bottom bars
-  console: { frame: ROOM_PHOTO.tvUnit, screen: ROOM_PHOTO.tvScreen, depth: roomObjects.tv.spot.depth, margins: { top: 76, bottom: 68, side: () => 24 } },
+  console: { frame: ROOM_PHOTO.tvUnit, screen: ROOM_PHOTO.tvScreen, depth: roomObjects.tv.spot.depth, margins: { top: 8, bottom: 4, side: () => 24 } },
   // the pothos and its shelf; the wall of links fades in over it as the camera lands
-  plant: { frame: ROOM_PHOTO.plant, screen: ROOM_PHOTO.plant, depth: roomObjects.plant.spot.depth, margins: { top: 76, bottom: 68, side: () => 24 } },
+  plant: { frame: ROOM_PHOTO.plant, screen: ROOM_PHOTO.plant, depth: roomObjects.plant.spot.depth, margins: { top: 8, bottom: 4, side: () => 24 } },
 }
 
 /**
@@ -54,10 +57,15 @@ const targets: Record<ZoomTarget, { frame: Rect; screen: Rect; depth: number; ma
  */
 export function zoomBox(target: ZoomTarget, w: number, h: number): Box {
   const { frame: r, margins: m } = targets[target]
+  // the margins sit below the top bar and above the bottom one, whatever height they have now
+  // (phones add the notch and the home indicator)
+  const bars = barHeights()
+  const marginTop = bars.top + m.top
+  const marginBottom = bars.bottom + m.bottom
   const aspect = (r.w * PHOTO_W) / (r.h * PHOTO_H)
   const side = m.side(w)
   const aw = Math.max(1, w - side * 2)
-  const ah = Math.max(1, h - m.top - m.bottom)
+  const ah = Math.max(1, h - marginTop - marginBottom)
   let bw = aw
   let bh = bw / aspect
   if (bh > ah) {
@@ -65,7 +73,7 @@ export function zoomBox(target: ZoomTarget, w: number, h: number): Box {
     bw = bh * aspect
   }
   let x = (w - bw) / 2
-  let y = m.top + (ah - bh) / 2
+  let y = marginTop + (ah - bh) / 2
   const sx = bw / r.w
   const sy = bh / r.h
   const left = x - r.x * sx
@@ -105,12 +113,7 @@ export const zoomTrack: { progress: number; box: Box | null } = { progress: 0, b
 
 /** The screen box for a target, kept in step with the window size (null: not framed). */
 export function useScreenBox(target: ZoomTarget | null) {
-  const [size, setSize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }))
-  useEffect(() => {
-    const onResize = () => setSize({ w: window.innerWidth, h: window.innerHeight })
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
+  const size = useViewport()
   return target ? screenBox(target, size.w, size.h) : null
 }
 

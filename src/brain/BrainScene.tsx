@@ -4,6 +4,7 @@ import { sectionById, sections, site, type SectionId } from '../content/site'
 import { fx } from '../fx/fx'
 import { ambience } from '../lib/audio'
 import { TOUCH_QUERY, useMediaQuery, useReducedMotion } from '../lib/hooks'
+import { smooth } from '../lib/overlay'
 import { supportsWebGL } from '../lib/webgl'
 import { startBrain, type BrainHandle } from './brainHost'
 import { BLUE_HEX, brainNodes, VIOLET_HEX, type FrameInfo } from './nodes'
@@ -25,11 +26,6 @@ interface Parts {
 }
 
 const colorFor = (id: SectionId) => (sectionById[id].brain.only ? VIOLET_HEX : BLUE_HEX)
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
-  return t * t * (3 - 2 * t)
-}
-
 /** Scatters a node's label into pixels and brings it straight back, so it stays readable. */
 function usePulse() {
   const active = useRef(new Set<string>())

@@ -22,6 +22,9 @@ const loadBrain = () => import('./brain/BrainScene')
 const warmBrain = () => void loadBrain().then((m) => m.warmBrainWorker(), () => {})
 const BrainScene = lazy(loadBrain)
 
+/** Sections the Room camera flies in to instead of opening a panel. */
+const ZOOM_TARGETS: Partial<Record<SectionId, ZoomTarget>> = { projects: 'laptop', games: 'console', links: 'plant' }
+
 interface Layer {
   key: number
   mode: Mode
@@ -34,16 +37,7 @@ export default function App() {
   const section = sectionForPath(path)
   // In the Room, the projects live on the laptop, the games on the console under the TV,
   // and all the links on the pothos: the camera flies in to them instead of opening a panel.
-  const zoomTo: ZoomTarget | null =
-    mode !== 'room'
-      ? null
-      : section?.id === 'projects'
-        ? 'laptop'
-        : section?.id === 'games'
-          ? 'console'
-          : section?.id === 'links'
-            ? 'plant'
-            : null
+  const zoomTo: ZoomTarget | null = (mode === 'room' && section && ZOOM_TARGETS[section.id]) || null
   // All my links is a page of its own in both modes, never a panel.
   const garden = section?.id === 'links'
 

@@ -13,3 +13,15 @@ export function cssLength(name: string, fallback = 0): number {
   probe.remove()
   return h > 0 ? h : fallback
 }
+
+let bars_: { key: string; top: number; bottom: number } | null = null
+
+/**
+ * The top and bottom bars' heights, re-measured whenever the window size or the app's layout
+ * class changes (cheap to call every frame). The zoom targets and the TV close-up keep clear of them.
+ */
+export function barHeights() {
+  const key = `${window.innerWidth}x${window.innerHeight}:${document.querySelector('.app')?.classList.contains('is-compact')}`
+  if (bars_?.key !== key) bars_ = { key, top: cssLength('--bar-h', 68), bottom: cssLength('--foot-h', 64) }
+  return bars_
+}

@@ -1,6 +1,6 @@
 // The laptop in the Room: the camera flies into its screen, and this desktop takes
 // over. Folders open small windows with a README and a live preview of each project.
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { howIBuild, laptop, links, projects, projectsCopy, sectionById, site, work, type Project } from '../content/site'
 import { ExternalIcon } from '../components/icons'
@@ -10,6 +10,7 @@ import { navigate } from '../lib/router'
 import wallpaperLarge from '../assets/desk/wallpaper-2688.webp'
 import wallpaperSmall from '../assets/desk/wallpaper-1440.webp'
 import { useArrived, useScreenBox } from '../room/zoom'
+import { trapTab, useTakeFocus } from '../lib/overlay'
 
 type Item =
   | { kind: 'project'; id: string; label: string; project: Project }
@@ -29,7 +30,6 @@ const dock: { id: 'linkedin' | 'github' | 'mail'; label: string; href: string }[
   { id: 'mail', label: laptop.extras.mail.name, href: `mailto:${site.email}` },
 ]
 
-const FOCUSABLE = 'a[href], button:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])'
 
 interface Props {
   compact: boolean
@@ -42,7 +42,6 @@ export function LaptopDesktop({ compact, camera, onClose }: Props) {
   const touch = useMediaQuery(TOUCH_QUERY)
   const reduced = useReducedMotion()
   const root = useRef<HTMLDivElement>(null)
-  const returnFocus = useRef<HTMLElement | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
   const open = items.find((i) => i.id === openId) ?? null
   const iconRefs = useRef<Record<string, HTMLElement | null>>({})
@@ -50,14 +49,7 @@ export function LaptopDesktop({ compact, camera, onClose }: Props) {
   // show the desktop once the camera has landed on the screen, so the two line up
   const arrived = useArrived('laptop', !camera)
 
-  useLayoutEffect(() => {
-    returnFocus.current = document.activeElement as HTMLElement | null
-    root.current?.focus({ preventScroll: true })
-    return () => {
-      const el = returnFocus.current
-      if (el && document.contains(el)) el.focus({ preventScroll: true })
-    }
-  }, [])
+  useTakeFocus(root)
 
   const closeWindow = () => {
     const id = openId
@@ -80,20 +72,7 @@ export function LaptopDesktop({ compact, camera, onClose }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  const trap = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Tab' || !root.current) return
-    const els = Array.from(root.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null)
-    if (!els.length) return
-    const first = els[0]
-    const last = els[els.length - 1]
-    if (e.shiftKey && (document.activeElement === first || document.activeElement === root.current)) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
+  const trap = (e: KeyboardEvent<HTMLDivElement>) => trapTab(e, root.current)
 
   const activate = (item: Item) => {
     ambience.sfx('open')

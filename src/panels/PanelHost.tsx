@@ -7,6 +7,7 @@ import { useReducedMotion } from '../lib/hooks'
 import type { Mode } from '../lib/router'
 import { roomObjects } from '../room/objects'
 import { sectionContent } from './sections'
+import { trapTab } from '../lib/overlay'
 
 interface Props {
   section: Section | undefined
@@ -15,7 +16,6 @@ interface Props {
   onClose: () => void
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"]), input, select, textarea'
 
 export function PanelHost({ section, mode, compact, onClose }: Props) {
   const reduced = useReducedMotion()
@@ -95,20 +95,7 @@ function Panel({
     ref.current?.focus({ preventScroll: true })
   }, [])
 
-  const trap = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Tab' || !ref.current) return
-    const items = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null)
-    if (!items.length) return
-    const first = items[0]
-    const last = items[items.length - 1]
-    if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
+  const trap = (e: KeyboardEvent<HTMLDivElement>) => trapTab(e, ref.current)
 
   // The Brain names the region; in the Room the object speaks for itself.
   const eyebrow = mode === 'brain' ? section.brain.region : obj ? null : 'Brain only'

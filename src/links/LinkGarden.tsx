@@ -16,6 +16,7 @@ import { TOUCH_QUERY, useMediaQuery, useReducedMotion } from "../lib/hooks";
 import type { Mode } from "../lib/router";
 import { zoomTrack } from "../room/zoom";
 import { cssLength } from "../lib/cssLength";
+import { smooth, trapTab, useTakeFocus, useViewport } from "../lib/overlay";
 import { contentBounds, tallArt, wideArt, type GardenArt } from "./leaves";
 
 interface Props {
@@ -34,12 +35,6 @@ interface Box {
 }
 
 const section = sectionById.links;
-const FOCUSABLE = "a[href], button:not([disabled])";
-
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 const cssPx = (name: string, fallback: number) => cssLength(name, fallback);
 
@@ -158,10 +153,7 @@ export function LinkGarden({ compact, camera, mode, onClose }: Props) {
   const touch = useMediaQuery(TOUCH_QUERY);
   const reduced = useReducedMotion();
   const [isPresent, safeToRemove] = usePresence();
-  const [view, setView] = useState(() => ({
-    w: window.innerWidth,
-    h: window.innerHeight,
-  }));
+  const view = useViewport();
   const [merged, setMerged] = useState(false);
   const [pic, setPic] = useState<string | null>(null);
   const [tagSpots, setTagSpots] = useState<Box[] | null>(null);
@@ -170,7 +162,6 @@ export function LinkGarden({ compact, camera, mode, onClose }: Props) {
   const back = useRef<HTMLButtonElement>(null);
   const tagRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const loadedAt = useRef(0);
-  const returnFocus = useRef<HTMLElement | null>(null);
 
   const art = view.w < view.h ? tallArt : wideArt;
   const img = fitArt(art, view.w, view.h, compact);
@@ -199,21 +190,7 @@ export function LinkGarden({ compact, camera, mode, onClose }: Props) {
     y: img.y > 0.5 || img.y + img.h < img.height - 0.5,
   };
 
-  useEffect(() => {
-    const onResize = () =>
-      setView({ w: window.innerWidth, h: window.innerHeight });
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
-  useLayoutEffect(() => {
-    returnFocus.current = document.activeElement as HTMLElement | null;
-    root.current?.focus({ preventScroll: true });
-    return () => {
-      const el = returnFocus.current;
-      if (el && document.contains(el)) el.focus({ preventScroll: true });
-    };
-  }, []);
+  useTakeFocus(root);
 
   // Lay the tags out around the leaves whenever the picture moves or the fonts settle.
   const layoutKey = `${art === wideArt ? "w" : "t"}:${view.w}x${view.h}:${compact}`;
@@ -322,26 +299,8 @@ export function LinkGarden({ compact, camera, mode, onClose }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const trap = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "Tab" || !root.current) return;
-    const els = Array.from(
-      root.current.querySelectorAll<HTMLElement>(FOCUSABLE),
-    );
-    if (!els.length) return;
-    const first = els[0];
-    const last = els[els.length - 1];
-    if (
-      e.shiftKey &&
-      (document.activeElement === first ||
-        document.activeElement === root.current)
-    ) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
+  const trap = (e: KeyboardEvent<HTMLDivElement>) => trapTab(e, root.current);
+
 
   // the title card scales with its patch of wall
   const scale = Math.min(

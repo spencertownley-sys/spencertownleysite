@@ -9,6 +9,8 @@ import '@fontsource/press-start-2p/latin-400.css'
 import { games, sectionById, type Game } from '../content/site'
 import { ambience } from '../lib/audio'
 import { useMediaQuery, useReducedMotion } from '../lib/hooks'
+import { smooth, useTakeFocus, useViewport } from '../lib/overlay'
+import { barHeights } from '../lib/cssLength'
 import { screenBox, zoomTrack, type Box } from '../room/zoom'
 import tallSmall from '../assets/tv/tv-tall-1080.webp'
 import tallLarge from '../assets/tv/tv-tall-1620.webp'
@@ -42,10 +44,6 @@ const CLOSEUPS = {
   },
 }
 
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
-  return t * t * (3 - 2 * t)
-}
 
 /** Warm the close-ups up before they are needed (the Room calls this on hovering the console). */
 export function prefetchCloseups() {
@@ -60,8 +58,10 @@ export function prefetchCloseups() {
 /** Where the close-up image sits (cover, zoomed so its subject fills the space between the bars) and where its TV glass lands. */
 function closeupLayout(vw: number, vh: number, compact: boolean) {
   const c = vw / vh < 0.9 ? CLOSEUPS.tall : CLOSEUPS.wide
-  const top = compact ? 64 : 76
-  const bottom = compact ? 76 : 68
+  // just clear of the bars, whatever height they have now (phones add the notch and home indicator)
+  const bars = barHeights()
+  const top = bars.top + (compact ? 4 : 8)
+  const bottom = bars.bottom + (compact ? 8 : 4)
   const side = 12
   const cover = Math.max(vw / c.w, vh / c.h)
   const fit = Math.min((vw - side * 2) / c.subject.w, (vh - top - bottom) / c.subject.h)
@@ -96,26 +96,12 @@ export function GameConsole({ compact, camera, onClose }: Props) {
   const loadedAt = useRef(0)
   const root = useRef<HTMLDivElement>(null)
   const rows = useRef<(HTMLButtonElement | null)[]>([])
-  const returnFocus = useRef<HTMLElement | null>(null)
   const [index, setIndex] = useState(0)
   const [screen, setScreen] = useState<Screen>({ kind: 'menu' })
-  const [view, setView] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }))
+  const view = useViewport()
   const list = games.items
 
-  useEffect(() => {
-    const onResize = () => setView({ w: window.innerWidth, h: window.innerHeight })
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-
-  useLayoutEffect(() => {
-    returnFocus.current = document.activeElement as HTMLElement | null
-    root.current?.focus({ preventScroll: true })
-    return () => {
-      const el = returnFocus.current
-      if (el && document.contains(el)) el.focus({ preventScroll: true })
-    }
-  }, [])
+  useTakeFocus(root)
 
   useEffect(() => {
     if (merged) ambience.sfx('power')
