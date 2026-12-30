@@ -543,11 +543,15 @@ a {
 /* ---------- compact (phones) ---------- */
 
 .is-compact {
-  --bar-h: 60px;
-  --foot-h: 68px;
+  /* the bars grow by the notch / status bar and the home indicator (viewport-fit=cover) */
+  --bar-h: calc(60px + env(safe-area-inset-top));
+  --foot-h: calc(68px + env(safe-area-inset-bottom));
 }
 
 .is-compact .top-bar {
+  padding-top: env(safe-area-inset-top);
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
   grid-template-columns: 1fr auto auto;
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(12px);
@@ -594,7 +598,7 @@ a {
 }
 
 .is-compact .bottom-bar {
-  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   height: auto;
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(12px);
@@ -669,6 +673,50 @@ a {
   .is-compact .tray-link {
     width: 32px;
     height: 32px;
+  }
+}
+
+/* phones on their side: slimmer bars, so the room and the panels keep more of the height */
+@media (max-height: 479px) {
+  .is-compact {
+    --bar-h: calc(54px + env(safe-area-inset-top));
+    --foot-h: calc(56px + env(safe-area-inset-bottom));
+  }
+  .is-compact .bottom-bar {
+    padding-top: 5px;
+    padding-bottom: calc(5px + env(safe-area-inset-bottom));
+  }
+}
+
+/* while a panel is open on a phone, it gets the bottom bar's room too (the bar's links are in the panels) */
+.is-compact.sheet-open .bottom-bar {
+  display: none;
+}
+
+/* fingers: every control at least 44 px */
+@media (pointer: coarse) {
+  .mode-toggle button {
+    min-height: 44px;
+  }
+  .mute-button,
+  .is-compact .mute-button {
+    height: 44px;
+    min-width: 44px;
+  }
+  .tray-link,
+  .is-compact .tray-link {
+    width: 44px;
+    height: 44px;
+  }
+  .is-compact .skip-link {
+    min-height: 44px;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 360px) {
+  .is-compact .tray-link {
+    width: 40px;
+    height: 40px;
   }
 }
 

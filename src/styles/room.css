@@ -466,6 +466,7 @@
 }
 
 .room-list-btn {
+  min-height: 44px;
   position: absolute;
   z-index: 2;
   right: 12px;

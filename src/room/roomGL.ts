@@ -204,6 +204,7 @@ export class RoomGL {
   private life = new WindowLife()
   private loc: Record<string, WebGLUniformLocation | null> = {}
   private disposed = false
+  private lost = false
 
   /**
    * Throws if the context or the shader is unavailable. `onUpload` runs after every texture
@@ -322,8 +323,14 @@ export class RoomGL {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
 
+  /** The context was lost: its textures and program are gone with it, so dispose() has nothing to delete. */
+  contextLost() {
+    this.lost = true
+  }
+
   dispose() {
     this.disposed = true
+    if (this.lost) return
     const gl = this.gl
     gl.deleteTexture(this.tex)
     gl.deleteTexture(this.dtex)

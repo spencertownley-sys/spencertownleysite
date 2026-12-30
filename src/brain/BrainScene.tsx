@@ -297,7 +297,9 @@ function BrainStage({ onOpen, panelOpen, onFail }: Props & { onFail: () => void 
               }}
               onBlur={() => leave(n.id)}
               onClick={() => open(n.id)}
-              aria-label={`${s.brain.label}: ${s.brain.teaser}. Opens ${s.title}.`}
+              // the node index below is the keyboard and screen-reader way in; these follow the brain
+              tabIndex={-1}
+              aria-hidden="true"
             >
               <span className="region" data-text>
                 {s.brain.region}
@@ -321,6 +323,42 @@ function BrainStage({ onOpen, panelOpen, onFail }: Props & { onFail: () => void 
         )}
         <span className="hud-caret" aria-hidden="true" />
       </div>
+      {/* Every node in one list, whatever side of the brain it is on: pointing at one turns the
+          brain to it, so nothing waits half a turn (or forever, under reduced motion). */}
+      <nav className="brain-index" aria-label="Brain nodes">
+        {[false, true].map((only) => (
+          <ul key={String(only)} className={only ? 'is-only' : ''}>
+            {sections
+              .filter((s) => !!s.brain.only === only && brainNodes.some((n) => n.id === s.id))
+              .map((s) => (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    className={hover === s.id ? 'is-hover' : ''}
+                    onPointerEnter={() => {
+                      gl.current?.turnTo(s.id)
+                      enter(s.id)
+                    }}
+                    onPointerLeave={() => leave(s.id)}
+                    onFocus={() => {
+                      if (opened.current === s.id) {
+                        opened.current = null
+                        return
+                      }
+                      gl.current?.turnTo(s.id)
+                      enter(s.id)
+                    }}
+                    onBlur={() => leave(s.id)}
+                    onClick={() => open(s.id)}
+                    aria-label={`${s.brain.label}: ${s.brain.teaser}. Opens ${s.title}.`}
+                  >
+                    {s.brain.label}
+                  </button>
+                </li>
+              ))}
+          </ul>
+        ))}
+      </nav>
       <div className="brain-legend" aria-hidden="true">
         <span className="legend-item">
           <i style={{ background: BLUE_HEX }} /> also in the room

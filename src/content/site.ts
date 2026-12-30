@@ -11,7 +11,6 @@ export const site = {
   brainHint: 'Same rooms, rewired as how I think. Hover a node, or drag to turn the brain.',
   brainTouchHint: 'Same rooms, rewired as how I think. Tap a node.',
   email: 'hello@spencertownley.com',
-  github: 'https://github.com/spencertownley-sys',
   skipLabel: 'Skip to career and resume',
 }
 
@@ -70,8 +69,6 @@ export interface Section {
   object?: ObjectId
   /** Tag shown when hovering the Room object. */
   roomLabel?: string
-  /** Compact sections render as a small link sheet instead of a full panel. */
-  compact?: boolean
   brain: {
     region: string
     label: string

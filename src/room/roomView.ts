@@ -12,6 +12,7 @@
 import { FOCUS_DEPTH, type RoomFrame } from './roomGL'
 import { handedOver } from '../lib/offscreen'
 import { COMPACT_QUERY } from '../lib/hooks'
+import { cssLength } from '../lib/cssLength'
 import { createRenderer, type RoomRenderer } from './roomRenderer'
 
 export interface Spot {
@@ -171,6 +172,7 @@ export class RoomView {
   private focusDur = 1
   private focusDone: (() => void) | null = null
   private focusVal = 0
+  private focusSharp = false
   private focusFit: ((w: number, h: number) => { x: number; y: number; w: number; h: number }) | null = null
   /** A screen inside the focus rect (the TV glass) that overlays follow while the camera flies. */
   private focusScreen: { rect: { x: number; y: number; w: number; h: number }; depth: number } | null = null
@@ -185,14 +187,7 @@ export class RoomView {
 
   constructor(o: RoomViewOptions) {
     this.o = o
-    this.gl = createRenderer(
-      o.canvas,
-      { depthSrc: o.depthSrc, cutout: o.cutout, reducedMotion: o.reducedMotion },
-      {
-        onUpload: () => this.uploads++,
-        onFail: () => this.fail(),
-      },
-    )
+    this.gl = this.makeRenderer()
     if (!this.gl) o.onFlat?.()
     const box = o.canvas.parentElement ?? o.canvas
     this.ro = new ResizeObserver(() => this.resize())
@@ -280,6 +275,7 @@ export class RoomView {
       this.focusFit = opts.fit ?? null
       this.focusScreen = opts.screen ?? null
       // (behind the TV close-up or the wall of links it would be 0.5 to 1 MB nobody sees)
+      this.focusSharp = !!opts.sharp
       if (opts.sharp) this.loadLargest()
     }
     const to = rect ? 1 : 0
@@ -309,6 +305,40 @@ export class RoomView {
   }
 
   /* ---------------- setup ---------------- */
+
+  private makeRenderer() {
+    const o = this.o
+    return createRenderer(
+      o.canvas,
+      { depthSrc: o.depthSrc, cutout: o.cutout, reducedMotion: o.reducedMotion },
+      {
+        onUpload: () => this.uploads++,
+        onFail: () => this.fail(),
+        onRestore: () => this.restore(),
+      },
+    )
+  }
+
+  /**
+   * The GPU dropped the WebGL context (iPhones do when a tab sits in the background) and gave it
+   * back: start the renderer over on the same canvas, so the room is not left black.
+   */
+  private restore() {
+    if (this.disposed || !this.gl) return
+    this.gl.dispose()
+    this.gl = this.makeRenderer()
+    this.loadedWidth = 0
+    this.drawnKey = ''
+    if (!this.gl) {
+      this.o.onFlat?.()
+    } else if (this.size()) this.gl.resize(this.pxW, this.pxH)
+    this.pickSource()
+    if (this.focusRect && this.focusSharp) this.loadLargest()
+  }
+
+  private size() {
+    return this.pxW > 0 && this.pxH > 0
+  }
 
   /** The worker could not draw after all: pan the plain photo instead, as without WebGL. */
   private fail() {
@@ -361,9 +391,8 @@ export class RoomView {
     // phones have solid top and bottom bars across the whole width; on larger screens the bars
     // only hold a few buttons in the corners, so dots can sit between them
     if (this.o.interactive && window.matchMedia(COMPACT_QUERY).matches) {
-      const css = getComputedStyle(document.documentElement)
-      this.barTop = parseFloat(css.getPropertyValue('--bar-h')) || 0
-      this.barBottom = parseFloat(css.getPropertyValue('--foot-h')) || 0
+      this.barTop = cssLength('--bar-h')
+      this.barBottom = cssLength('--foot-h')
     } else {
       this.barTop = 0
       this.barBottom = 0

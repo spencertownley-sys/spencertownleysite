@@ -24,6 +24,8 @@ export interface RendererEvents {
   onUpload: () => void
   /** The renderer stopped working after it started (the worker could not set up WebGL). */
   onFail: () => void
+  /** The GPU dropped the WebGL context and gave it back: everything must be set up again. */
+  onRestore: () => void
 }
 
 
@@ -31,7 +33,16 @@ export interface RendererEvents {
 class LocalRenderer implements RoomRenderer {
   private gl: RoomGL
   readonly keepsFrame = false
-  constructor(canvas: HTMLCanvasElement, setup: RoomGLSetup, ev: RendererEvents) {
+  private lost = (e: Event) => {
+    e.preventDefault()
+    this.gl.contextLost()
+  }
+  private restored: () => void
+  constructor(private canvas: HTMLCanvasElement, setup: RoomGLSetup, ev: RendererEvents) {
+    // cancel a context loss so the context can come back, then set the scene up again
+    this.restored = () => ev.onRestore()
+    canvas.addEventListener('webglcontextlost', this.lost)
+    canvas.addEventListener('webglcontextrestored', this.restored)
     const load = (src: string) =>
       new Promise<HTMLImageElement>((resolve, reject) => {
         const img = new Image()
@@ -52,6 +63,8 @@ class LocalRenderer implements RoomRenderer {
     this.gl.draw(frame)
   }
   dispose() {
+    this.canvas.removeEventListener('webglcontextlost', this.lost)
+    this.canvas.removeEventListener('webglcontextrestored', this.restored)
     this.gl.dispose()
   }
 }
@@ -206,6 +219,9 @@ class WorkerRenderer implements RoomRenderer {
         break
       case 'failed':
         this.failed()
+        break
+      case 'restored':
+        if (!this.disposed) this.ev.onRestore()
         break
     }
   }

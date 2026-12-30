@@ -46,9 +46,8 @@ export function PanelHost({ section, mode, compact, onClose }: Props) {
     if (el && document.contains(el)) el.focus({ preventScroll: true })
   }, [open])
 
-  const small = !!section?.compact
-  const from: TargetAndTransition = reduced ? { opacity: 0 } : small ? { opacity: 0, scale: 0.92, y: 16 } : compact ? { y: '100%' } : { x: '108%' }
-  const to: TargetAndTransition = reduced ? { opacity: 1 } : small ? { opacity: 1, scale: 1, y: 0 } : compact ? { y: 0 } : { x: 0 }
+  const from: TargetAndTransition = reduced ? { opacity: 0 } : compact ? { y: '100%' } : { x: '108%' }
+  const to: TargetAndTransition = reduced ? { opacity: 1 } : compact ? { y: 0 } : { x: 0 }
 
   return (
     <AnimatePresence>
@@ -67,7 +66,7 @@ export function PanelHost({ section, mode, compact, onClose }: Props) {
         />
       )}
       {section && (
-        <Panel key={section.id} section={section} mode={mode} small={small} from={from} to={to} onClose={onClose} />
+        <Panel key={section.id} section={section} mode={mode} from={from} to={to} onClose={onClose} />
       )}
     </AnimatePresence>
   )
@@ -76,14 +75,12 @@ export function PanelHost({ section, mode, compact, onClose }: Props) {
 function Panel({
   section,
   mode,
-  small,
   from,
   to,
   onClose,
 }: {
   section: Section
   mode: Mode
-  small: boolean
   from: TargetAndTransition
   to: TargetAndTransition
   onClose: () => void
@@ -119,7 +116,7 @@ function Panel({
   return (
     <motion.div
       ref={ref}
-      className={`panel ${small ? 'is-small' : ''} panel-${section.id}`}
+      className={`panel panel-${section.id}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}

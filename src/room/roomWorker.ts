@@ -23,12 +23,27 @@ export type RoomWorkerOut =
   | { type: 'uploaded' }
   | { type: 'photo'; id: number }
   | { type: 'drawn' }
+  /** The GPU dropped the context (phones do, in background tabs) and gave it back: the page sets the scene up again. */
+  | { type: 'restored' }
 
 // The same OffscreenCanvas stays with this worker for its whole life: a canvas can only be
 // transferred once, so a new RoomView on the same element (React remounting it) reuses the worker.
 let canvas: OffscreenCanvas | null = null
 let gl: RoomGL | null = null
 const send = (m: RoomWorkerOut) => postMessage(m)
+
+// A lost context comes back only if the loss is cancelled; once it is back, every texture and
+// program is gone, so the page starts the scene over (fresh images, same canvas, this worker).
+let watched: OffscreenCanvas | null = null
+const watch = (c: OffscreenCanvas) => {
+  if (watched === c) return
+  watched = c
+  c.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault()
+    gl?.contextLost()
+  })
+  c.addEventListener('webglcontextrestored', () => send({ type: 'restored' }))
+}
 
 // The page loads every image itself, as <img> loads at the same moment and priority as before
 // the worker (the worker would only start once its own script had loaded), and sends each one
@@ -61,6 +76,7 @@ onmessage = (e: MessageEvent<RoomWorkerIn>) => {
       break
     case 'init':
       if (m.canvas) canvas = m.canvas
+      if (canvas) watch(canvas)
       gl?.dispose()
       gl = null
       try {

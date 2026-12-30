@@ -105,7 +105,7 @@ export default function App() {
     )
 
   return (
-    <div className={`app ${compact ? 'is-compact' : ''} ${section ? 'panel-open' : ''}`} data-mode={mode}>
+    <div className={`app ${compact ? 'is-compact' : ''} ${section ? 'panel-open' : ''} ${section && !zoomTo && !garden ? 'sheet-open' : ''}`} data-mode={mode}>
       <TopBar mode={mode} onMode={changeMode} onWarm={warmBrain} compact={compact} />
       <main className="scene-root" inert={section ? true : undefined}>
         <h1 className="sr-only">

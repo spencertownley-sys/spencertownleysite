@@ -15,6 +15,7 @@ import { ambience } from "../lib/audio";
 import { TOUCH_QUERY, useMediaQuery, useReducedMotion } from "../lib/hooks";
 import type { Mode } from "../lib/router";
 import { zoomTrack } from "../room/zoom";
+import { cssLength } from "../lib/cssLength";
 import { contentBounds, tallArt, wideArt, type GardenArt } from "./leaves";
 
 interface Props {
@@ -40,12 +41,7 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-const cssPx = (name: string, fallback: number) => {
-  const v = parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue(name),
-  );
-  return Number.isFinite(v) ? v : fallback;
-};
+const cssPx = (name: string, fallback: number) => cssLength(name, fallback);
 
 /** Leaves narrower than this get hard to read and to tap; below it the wall scrolls instead. */
 const MIN_LEAF = 40;

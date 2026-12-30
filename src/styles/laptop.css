@@ -902,3 +902,15 @@
     animation: none;
   }
 }
+
+/* the window's close dot stays Mac-sized, but a finger gets a 44 px target around it */
+@media (pointer: coarse) {
+  .win-dot.is-close {
+    position: relative;
+  }
+  .win-dot.is-close::after {
+    content: '';
+    position: absolute;
+    inset: -16px;
+  }
+}

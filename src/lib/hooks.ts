@@ -17,7 +17,6 @@ export function useMediaQuery(query: string): boolean {
 export const TOUCH_QUERY = '(hover: none)'
 
 export const COMPACT_QUERY = '(max-width: 639px), (max-height: 479px)'
-export const PORTRAIT_QUERY = '(max-aspect-ratio: 5/6)'
 
 export function useReducedMotion(): boolean {
   return useMediaQuery('(prefers-reduced-motion: reduce)')
