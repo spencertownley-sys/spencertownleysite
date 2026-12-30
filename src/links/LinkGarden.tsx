@@ -12,7 +12,7 @@ import {
 import { motion, usePresence } from "framer-motion";
 import { linkGarden, sectionById, type Leaf } from "../content/site";
 import { ambience } from "../lib/audio";
-import { useReducedMotion } from "../lib/hooks";
+import { TOUCH_QUERY, useMediaQuery, useReducedMotion } from "../lib/hooks";
 import type { Mode } from "../lib/router";
 import { zoomTrack } from "../room/zoom";
 import { contentBounds, tallArt, wideArt, type GardenArt } from "./leaves";
@@ -159,6 +159,7 @@ function placeTags(
 }
 
 export function LinkGarden({ compact, camera, mode, onClose }: Props) {
+  const touch = useMediaQuery(TOUCH_QUERY);
   const reduced = useReducedMotion();
   const [isPresent, safeToRemove] = usePresence();
   const [view, setView] = useState(() => ({
@@ -412,7 +413,7 @@ export function LinkGarden({ compact, camera, mode, onClose }: Props) {
               <p className="garden-sub">
                 {!compact && `${section.subtitle}. `}
                 <span className="garden-hint">
-                  {compact ? linkGarden.touchHint : linkGarden.hint}
+                  {compact || touch ? linkGarden.touchHint : linkGarden.hint}
                 </span>
               </p>
             </div>
@@ -500,7 +501,7 @@ export function LinkGarden({ compact, camera, mode, onClose }: Props) {
       >
         <span aria-hidden="true">←</span>{" "}
         {mode === "brain" ? "Back to the brain" : "Back to the room"}
-        {!compact && <kbd>Esc</kbd>}
+        {!compact && !touch && <kbd>Esc</kbd>}
       </motion.button>
     </div>
   );

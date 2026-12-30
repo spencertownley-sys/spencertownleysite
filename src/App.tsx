@@ -96,7 +96,7 @@ export default function App() {
       listView ? (
         <RoomGrid onOpen={open} onBack={() => setRoomList(false)} />
       ) : (
-        <RoomScene onOpen={open} zoomTo={zoomTo} touch={touch} onList={compact ? () => setRoomList(true) : undefined} />
+        <RoomScene onOpen={open} zoomTo={zoomTo} touch={touch} covered={!!section && !zoomTo} onList={compact ? () => setRoomList(true) : undefined} />
       )
     ) : (
       <Suspense fallback={<div className="brain-scene" />}>

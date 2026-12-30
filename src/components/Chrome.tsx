@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { links, site } from '../content/site'
 import { ambience } from '../lib/audio'
 import { closeToScene, navigate, type Mode } from '../lib/router'
+import { TOUCH_QUERY, useMediaQuery } from '../lib/hooks'
 import { ArrowIcon, CameraIcon, GithubIcon, InstagramIcon, LinkedinIcon, MailIcon, SoundOffIcon, SoundOnIcon } from './icons'
 
 export function SkipLink({ compact, className = '' }: { compact?: boolean; className?: string }) {
@@ -110,6 +111,7 @@ export function IconTray() {
 }
 
 export function BottomBar({ compact, mode }: { compact: boolean; mode: Mode }) {
+  const touch = useMediaQuery(TOUCH_QUERY)
   return (
     <footer className="bottom-bar">
       {compact && <SkipLink compact />}
@@ -117,7 +119,7 @@ export function BottomBar({ compact, mode }: { compact: boolean; mode: Mode }) {
       {!compact && <SkipLink className="skip-bottom" />}
       {!compact && mode === 'room' && (
         <p className="room-intro">
-          {site.intro} <span>{site.roomHint}</span>
+          {site.intro} <span>{touch ? site.touchHint : site.roomHint}</span>
         </p>
       )}
       {!compact && (

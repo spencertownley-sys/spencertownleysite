@@ -6,6 +6,7 @@
 import { RoomGL, roomImages, type RoomFrame, type RoomGLSetup } from './roomGL'
 import { handedOver, handOver, offscreenFailed, offscreenWebGL, ownsWorker, probeWorker, reclaimWorker, releaseWorker } from '../lib/offscreen'
 import type { RoomWorkerIn, RoomWorkerOut } from './roomWorker'
+import { SASQUATCH, WINDOW_MASK } from './windowLife'
 
 export interface RoomRenderer {
   /** Drawing buffer size in device pixels. */
@@ -69,6 +70,7 @@ class WorkerRenderer implements RoomRenderer {
   private local: RoomRenderer | null = null
   private size: [number, number] | null = null
   private disposed = false
+  private lifeTimer = 0
 
   get keepsFrame() {
     return !this.local
@@ -87,7 +89,19 @@ class WorkerRenderer implements RoomRenderer {
       this.listen(worker)
       probeWorker(worker, 'webgl').then((ok) => this.probed(worker, ok))
     }
-    for (const { src, alpha } of roomImages(setup)) this.load(src, alpha)
+    // The depth map and the chair are needed for the first frame; the window's mask and the
+    // sasquatch only once the room has settled, so they wait and leave the network to the photo.
+    const lifeImages = new Set<string>([WINDOW_MASK.src, SASQUATCH.src])
+    const later: { src: string; alpha: boolean }[] = []
+    for (const img of roomImages(setup)) {
+      if (lifeImages.has(img.src)) later.push(img)
+      else this.load(img.src, img.alpha)
+    }
+    if (later.length) {
+      this.lifeTimer = window.setTimeout(() => {
+        if (!this.disposed) for (const { src, alpha } of later) this.load(src, alpha)
+      }, 4000)
+    }
   }
 
   private listen(worker: Worker) {
@@ -150,11 +164,11 @@ class WorkerRenderer implements RoomRenderer {
   private load(src: string, alpha: boolean) {
     const img = new Image()
     img.decoding = 'async'
-    new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve()
-      img.onerror = reject
-      img.src = src
-    })
+    img.src = src
+    // decode() loads and decodes off the main thread; making the bitmap from the raw image
+    // instead decoded it on the page and blocked input for 200 to 400 ms on phones
+    img
+      .decode()
       .then(() => createImageBitmap(img, { premultiplyAlpha: alpha ? 'premultiply' : 'none', colorSpaceConversion: 'default' }))
       .catch(() => null)
       .then((bitmap) => {
@@ -225,6 +239,7 @@ class WorkerRenderer implements RoomRenderer {
   dispose() {
     if (this.disposed) return
     this.disposed = true
+    window.clearTimeout(this.lifeTimer)
     if (this.local) return this.local.dispose()
     // still being asked: probed() stops the worker
     if (this.queue || !this.worker || !ownsWorker(this.canvas, this)) return

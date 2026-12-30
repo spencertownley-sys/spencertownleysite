@@ -38,10 +38,8 @@ Common updates:
 |---|---|
 | Add the resume PDF | Put it in `public/` and set `work.resume.url` (for example `'/spencer-townley-resume.pdf'`) |
 | Fill "Currently obsessed with" | Add items to `currently.items` |
-| Add a case study | Fill a slot in `work.caseStudies.items` (title, problem, change, result, optional `url`) |
 | Connect a game | Give a slot in `games.items` a `title` and `url`, and add the game's origin to `frame-src` in `server.mjs` |
-| Add writing or a book | Fill a slot in `writing.samples` or `writing.books` |
-| Change the "open to" line | `site.openTo` and `site.openToWhere` |
+| Add or change a link on the plant's wall | `linkGarden.leaves` in site.ts, plus a leaf position in `src/links/leaves.ts` for both pictures |
 | Add landscape / wildlife photos | Put files in `public/photos/`, extend `photography.portraits` or replace `photography.placeholders` |
 | Use real ambient loops | Put files in `public/audio/` and set `audio.roomTrack` / `audio.brainTrack` |
 | Add a country | Append to `countries` (the `atlas` name must match `world-atlas` 50m naming) |

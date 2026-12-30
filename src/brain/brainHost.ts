@@ -22,12 +22,15 @@ export interface BrainOptions {
 /** The page-side controls of a running brain. */
 export interface BrainHandle {
   setPaused(paused: boolean): void
+  /** Turn a node on the far side to face the visitor. */
+  turnTo(id: string): void
   dispose(): void
 }
 
 interface Target {
   resize(width: number, height: number): void
   setPaused(paused: boolean): void
+  turnTo(id: string): void
   pointer(kind: 'down' | 'move' | 'up', x: number): void
   setVisible(visible: boolean): void
   dispose(): void
@@ -111,6 +114,9 @@ class WorkerTarget implements Target {
   }
   setPaused(paused: boolean) {
     this.post({ type: 'paused', paused })
+  }
+  turnTo(id: string) {
+    this.post({ type: 'turn', id })
   }
   pointer(kind: 'down' | 'move' | 'up', x: number) {
     this.post({ type: 'pointer', kind, x })
@@ -215,6 +221,9 @@ export function startBrain(opts: BrainOptions): BrainHandle {
     setPaused(p: boolean) {
       paused = p
       target?.setPaused(p)
+    },
+    turnTo(id: string) {
+      target?.turnTo(id)
     },
     dispose() {
       disposed = true

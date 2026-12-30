@@ -75,9 +75,11 @@ interface Props {
   touch?: boolean
   /** Phones: switch to the plain list of everything in the room. */
   onList?: () => void
+  /** A panel covers the room: hold the camera still (and stop drawing new frames) until it closes. */
+  covered?: boolean
 }
 
-export function RoomScene({ onOpen, zoomTo = null, touch = false, onList }: Props) {
+export function RoomScene({ onOpen, zoomTo = null, touch = false, onList, covered = false }: Props) {
   const spots = useRef<Record<string, HTMLButtonElement | null>>({})
   const windowZone = useRef<HTMLButtonElement>(null)
   const note = useRef<HTMLDivElement>(null)
@@ -85,6 +87,7 @@ export function RoomScene({ onOpen, zoomTo = null, touch = false, onList }: Prop
   const [noteOpen, setNoteOpen] = useState(false)
   const hovering = useRef<string | null>(null)
   const pointer = useRef('mouse')
+  const inView = useRef<Record<string, number>>({})
 
   const onFrame = useCallback<FrameFn>((list, zones, focus) => {
     zoomTrack.progress = focus.value
@@ -94,7 +97,9 @@ export function RoomScene({ onOpen, zoomTo = null, touch = false, onList }: Prop
       if (!el) continue
       el.style.transform = `translate3d(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px, 0)`
       el.style.opacity = s.inView.toFixed(3)
-      el.style.visibility = s.inView > 0.02 ? 'visible' : 'hidden'
+      // off screen it cannot be clicked, but it stays in the tab order (focus pans the camera to it)
+      el.style.pointerEvents = s.inView > 0.02 ? '' : 'none'
+      inView.current[s.id] = s.inView
     }
     const z = zones[0]
     const el = windowZone.current
@@ -126,6 +131,8 @@ export function RoomScene({ onOpen, zoomTo = null, touch = false, onList }: Prop
     return () => window.clearTimeout(t)
   }, [ready])
 
+  useEffect(() => view.current?.setCovered(covered), [covered, view])
+
   // Fly into the laptop or the TV cabinet while its overlay is open, and back out after.
   const first = useRef(true)
   useEffect(() => {
@@ -137,6 +144,7 @@ export function RoomScene({ onOpen, zoomTo = null, touch = false, onList }: Prop
         instant: first.current,
         fit: (w, h) => zoomBox(target, w, h),
         screen: zoomScreen(target),
+        sharp: target === 'laptop',
         done: () => window.dispatchEvent(new CustomEvent(ZOOM_ARRIVED, { detail: target })),
       })
     } else if (!first.current) {
@@ -192,7 +200,7 @@ export function RoomScene({ onOpen, zoomTo = null, touch = false, onList }: Prop
           aria-controls="window-note"
           onPointerDown={(e) => {
             pointer.current = e.pointerType
-            view.current?.beginDrag(e.clientX)
+            view.current?.beginDrag(e.clientX, e.clientY)
           }}
           onPointerEnter={(e) => e.pointerType === 'mouse' && showNote()}
           onPointerLeave={(e) => e.pointerType === 'mouse' && hideNote()}
@@ -200,6 +208,7 @@ export function RoomScene({ onOpen, zoomTo = null, touch = false, onList }: Prop
           onFocus={(e) => e.currentTarget.matches(':focus-visible') && showNote()}
           onBlur={hideNote}
           onClick={(e) => {
+            if (e.detail !== 0 && (view.current?.dragMoved ?? 0) > 8) return
             // a mouse is already hovering it open, so a click keeps it; taps and keys toggle it
             const toggle = e.detail === 0 || pointer.current !== 'mouse'
             if (noteOpen && toggle) hideNote()
@@ -218,9 +227,17 @@ export function RoomScene({ onOpen, zoomTo = null, touch = false, onList }: Prop
               className={`room-spot spot-${id} ${below ? 'label-below' : ''}`}
               onPointerEnter={() => enter(id)}
               onPointerLeave={() => leave(id)}
-              onFocus={() => enter(id)}
+              // a drag can start on a dot too (on touch screens it would otherwise swipe the page back)
+              onPointerDown={(e) => view.current?.beginDrag(e.clientX, e.clientY)}
+              onFocus={(e) => {
+                enter(id)
+                // keyboard focus on a dot that has drifted off screen brings it into view
+                if (e.currentTarget.matches(':focus-visible') && (inView.current[id] ?? 1) < 0.9) view.current?.reveal(def.spot.x, def.spot.y)
+              }}
               onBlur={() => leave(id)}
-              onClick={() => {
+              onClick={(e) => {
+                // the end of a swipe that started on the dot is not a tap
+                if (e.detail !== 0 && (view.current?.dragMoved ?? 0) > 8) return
                 ambience.sfx('open')
                 if (id === 'console') prefetchCloseups()
                 onOpen(section.id)

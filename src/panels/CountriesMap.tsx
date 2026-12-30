@@ -4,6 +4,8 @@ import { feature } from 'topojson-client'
 import type { Feature, FeatureCollection, Geometry, MultiPoint } from 'geojson'
 import type { GeometryCollection, Topology } from 'topojson-specification'
 import { countries, type Country } from '../content/countries'
+import { countriesCopy } from '../content/site'
+import { useMediaQuery } from '../lib/hooks'
 
 const W = 820
 const H = 440
@@ -34,6 +36,7 @@ function boxPoints([x0, y0, x1, y1]: [number, number, number, number]): MultiPoi
 type CountryProps = { name: string }
 
 export default function CountriesMap() {
+  const touch = useMediaQuery('(hover: none)')
   const [topo, setTopo] = useState<Topology | null>(null)
   const [view, setView] = useState<View>('World')
   const [hover, setHover] = useState<Country | null>(null)
@@ -79,7 +82,7 @@ export default function CountriesMap() {
       </div>
       <div className="map-frame">
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Map of the ${countries.length} countries visited`} key={view} className="map-svg">
-          <rect className="map-ocean" x={0} y={0} width={W} height={H} />
+          <rect className="map-ocean" x={0} y={0} width={W} height={H} onClick={() => setHover(null)} />
           <path className="map-graticule" d={graticule} />
           {land?.map((f: Feature<Geometry, CountryProps>, i) => {
             const c = byAtlas.get(f.properties.name)
@@ -88,8 +91,10 @@ export default function CountriesMap() {
                 key={`${f.properties.name}-${i}`}
                 d={path(f) ?? ''}
                 className={c ? 'map-country is-visited' : 'map-country'}
-                onPointerEnter={c ? () => setHover(c) : undefined}
-                onPointerLeave={c ? () => setHover(null) : undefined}
+                onPointerEnter={c ? (e) => e.pointerType === 'mouse' && setHover(c) : undefined}
+                onPointerLeave={c ? (e) => e.pointerType === 'mouse' && setHover(null) : undefined}
+                // a tap (no hover on touch screens) names the country, a tap elsewhere clears it
+                onClick={() => setHover(c ?? null)}
               >
                 {c && <title>{c.name}</title>}
               </path>
@@ -101,7 +106,13 @@ export default function CountriesMap() {
               const p = projection([c.lon, c.lat])
               if (!p || p[0] < 0 || p[0] > W || p[1] < 0 || p[1] > H) return null
               return (
-                <g key={c.name} className={`map-marker ${hover === c ? 'is-hover' : ''}`} onPointerEnter={() => setHover(c)} onPointerLeave={() => setHover(null)}>
+                <g
+                  key={c.name}
+                  className={`map-marker ${hover === c ? 'is-hover' : ''}`}
+                  onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(c)}
+                  onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+                  onClick={() => setHover(c)}
+                >
                   <circle cx={p[0]} cy={p[1]} r={12 / Math.sqrt(zoom)} className="marker-hit" />
                   <circle cx={p[0]} cy={p[1]} r={view === 'World' ? 3.4 : 5} className="marker-dot" />
                   <title>{c.name}</title>
@@ -117,7 +128,9 @@ export default function CountriesMap() {
             <strong>{hover.name}</strong> <span>{hover.region}</span>
           </>
         ) : (
-          <span>{countries.length} countries. Hover one for its name.</span>
+          <span>
+            {countries.length} {touch ? countriesCopy.touchReadout : countriesCopy.readout}
+          </span>
         )}
       </p>
     </div>

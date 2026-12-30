@@ -12,6 +12,7 @@ export type BrainWorkerIn =
   | { type: 'init'; canvas?: OffscreenCanvas; dpr: number; width: number; height: number; quality: 'high' | 'low'; reducedMotion: boolean; visible: boolean }
   | { type: 'size'; width: number; height: number }
   | { type: 'paused'; paused: boolean }
+  | { type: 'turn'; id: string }
   | { type: 'pointer'; kind: 'down' | 'move' | 'up'; x: number }
   | { type: 'visible'; visible: boolean }
   | { type: 'dispose' }
@@ -56,6 +57,9 @@ onmessage = (e: MessageEvent<BrainWorkerIn>) => {
       break
     case 'paused':
       brain?.setPaused(m.paused)
+      break
+    case 'turn':
+      brain?.turnTo(m.id)
       break
     case 'pointer':
       brain?.pointer(m.kind, m.x)

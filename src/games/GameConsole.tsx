@@ -294,7 +294,8 @@ export function GameConsole({ compact, camera, onClose }: Props) {
         exit={{ opacity: 0 }}
       >
         <span aria-hidden="true">←</span> Back to the room
-        {!compact && <kbd>Esc</kbd>}
+        {/* inside a game the game keeps its keys, Esc included (its Menu button gets out) */}
+        {!touch && screen.kind !== 'play' && <kbd>Esc</kbd>}
       </motion.button>
       <motion.div
         ref={root}
@@ -400,7 +401,13 @@ export function GameConsole({ compact, camera, onClose }: Props) {
 function GameFrame({ game, big, glass, reduced, onExit }: { game: Game; big: boolean; glass: Box; reduced: boolean; onExit: () => void }) {
   const wrap = useRef<HTMLDivElement>(null)
   const screenRef = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLIFrameElement>(null)
   const coarse = useMediaQuery('(pointer: coarse)')
+  // Hand keyboard focus to the game as it starts, so arrows and Space work without a click
+  // (a game cannot take focus itself without a click inside it).
+  useEffect(() => {
+    frame.current?.focus({ preventScroll: true })
+  }, [])
   const fit = useFitScale(screenRef, (coarse && game.touchMinViewport) || game.minViewport)
   // iPhone Safari cannot put a page element in full screen, so only offer it where it works.
   const canFullscreen = document.fullscreenEnabled
@@ -408,6 +415,10 @@ function GameFrame({ game, big, glass, reduced, onExit }: { game: Game; big: boo
     <>
       <div className="crt-game-screen" ref={screenRef}>
         <iframe
+          ref={frame}
+          onLoad={(e) => {
+            if (document.activeElement === document.body || document.activeElement === e.currentTarget) e.currentTarget.focus({ preventScroll: true })
+          }}
           src={game.url ?? undefined}
           title={game.title ?? 'Game'}
           allow="fullscreen; gamepad; autoplay"

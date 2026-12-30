@@ -47,7 +47,7 @@ const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'DENY',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), browsing-topics=()',
   'Content-Security-Policy': [
     "default-src 'self'",
     "script-src 'self'",
@@ -107,6 +107,8 @@ function renderShell(base, path, prerendered = {}) {
   }
   const desc = escapeAttr(route.description)
   const url = ORIGIN + (path === '/' ? '/' : path)
+  // placeholder pages (kept out of the sitemap) stay out of search results until they have content
+  if (route.sitemap === false) html = html.replace('</head>', '<meta name="robots" content="noindex" />\n  </head>')
   return html
     .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/>/, `<meta name="description" content="${desc}" />`)
     .replace(/<link rel="canonical" href="[^"]*"/, `<link rel="canonical" href="${url}"`)
@@ -153,7 +155,8 @@ const server = createServer(async (req, res) => {
   try {
     const host = req.headers.host || ''
     if (host.startsWith('www.')) {
-      res.writeHead(301, { Location: `https://${host.slice(4)}${req.url}` })
+      // to the one canonical origin, not to whatever the Host header claims
+      res.writeHead(301, { Location: `${ORIGIN}${req.url}` })
       return res.end()
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -162,6 +165,11 @@ const server = createServer(async (req, res) => {
     }
 
     const url = new URL(req.url || '/', 'http://localhost')
+    // the bare shell would have no page text and no nonce; the home page is "/"
+    if (url.pathname === '/index.html') {
+      res.writeHead(301, { Location: `/${url.search}` })
+      return res.end()
+    }
     if (url.pathname === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })
       return res.end('ok')
@@ -242,7 +250,12 @@ const server = createServer(async (req, res) => {
     headers['Content-Length'] = size
     res.writeHead(200, headers)
     if (req.method === 'HEAD') return res.end()
-    createReadStream(target).pipe(res)
+    createReadStream(target)
+      .on('error', (err) => {
+        console.error(err)
+        res.destroy()
+      })
+      .pipe(res)
   } catch (err) {
     console.error(err)
     if (!res.headersSent) res.writeHead(500)

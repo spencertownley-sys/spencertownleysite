@@ -363,3 +363,8 @@
 .is-only .brain-item .teaser {
   color: rgba(214, 92, 255, 0.66);
 }
+
+/* a node that has keyboard focus shows fully while the brain turns it round */
+.brain-tag:focus-visible {
+  opacity: 1 !important;
+}

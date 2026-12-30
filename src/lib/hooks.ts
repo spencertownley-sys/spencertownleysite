@@ -8,8 +8,13 @@ export function useMediaQuery(query: string): boolean {
       return () => mql.removeEventListener('change', cb)
     },
     () => window.matchMedia(query).matches,
+    // prerendering (scripts/prerender.mjs) has no window: no query matches there
+    () => false,
   )
 }
+
+/** Touch screens without a mouse: no hover, and usually no Esc key. */
+export const TOUCH_QUERY = '(hover: none)'
 
 export const COMPACT_QUERY = '(max-width: 639px), (max-height: 479px)'
 export const PORTRAIT_QUERY = '(max-aspect-ratio: 5/6)'

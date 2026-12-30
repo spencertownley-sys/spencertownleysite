@@ -3,7 +3,7 @@ import brainSvg from '../../assets/brain.svg'
 import { sectionById, sections, site, type SectionId } from '../content/site'
 import { fx } from '../fx/fx'
 import { ambience } from '../lib/audio'
-import { useMediaQuery, useReducedMotion } from '../lib/hooks'
+import { TOUCH_QUERY, useMediaQuery, useReducedMotion } from '../lib/hooks'
 import { supportsWebGL } from '../lib/webgl'
 import { startBrain, type BrainHandle } from './brainHost'
 import { BLUE_HEX, brainNodes, VIOLET_HEX, type FrameInfo } from './nodes'
@@ -109,9 +109,12 @@ interface NodeEls {
   group?: SVGGElement | null
   w?: number
   h?: number
+  /** How much the node faces the visitor right now, 0..1. */
+  vis?: number
 }
 
 function BrainStage({ onOpen, panelOpen, onFail }: Props & { onFail: () => void }) {
+  const touch = useMediaQuery(TOUCH_QUERY)
   const canvas = useRef<HTMLCanvasElement>(null)
   const els = useRef<Record<string, NodeEls>>({})
   const hovering = useRef<string | null>(null)
@@ -187,6 +190,7 @@ function BrainStage({ onOpen, panelOpen, onFail }: Props & { onFail: () => void 
     }
     for (const it of items) {
       const { e, n, vis: v, left, top, w, h, s, uy } = it
+      e.vis = v
       if (e.tag) {
         e.tag.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`
         e.tag.style.opacity = (0.06 + 0.94 * v).toFixed(3)
@@ -285,7 +289,9 @@ function BrainStage({ onOpen, panelOpen, onFail }: Props & { onFail: () => void 
               className={`brain-tag ${s.brain.only ? 'is-only' : ''}`}
               onPointerEnter={() => enter(n.id)}
               onPointerLeave={() => leave(n.id)}
-              onFocus={() => {
+              onFocus={(ev) => {
+                // a node on the far side that gets keyboard focus turns round to face the visitor
+                if (ev.currentTarget.matches(':focus-visible') && (els.current[n.id]?.vis ?? 1) < 0.6) gl.current?.turnTo(n.id)
                 if (opened.current === n.id) opened.current = null
                 else enter(n.id)
               }}
@@ -311,7 +317,7 @@ function BrainStage({ onOpen, panelOpen, onFail }: Props & { onFail: () => void 
             <span className="hud-cta">[click to open]</span>
           </>
         ) : (
-          <span className="hud-idle">{site.brainHint}</span>
+          <span className="hud-idle">{touch ? site.brainTouchHint : site.brainHint}</span>
         )}
         <span className="hud-caret" aria-hidden="true" />
       </div>

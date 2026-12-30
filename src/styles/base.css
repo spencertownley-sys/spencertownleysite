@@ -5,6 +5,8 @@
   --paper: #fbf7ee;
   --ink: #231c1a;
   --red: #d6543f;
+  /* the same red, deep enough for text and for white text on it (4.5:1 on cream) */
+  --red-ink: #b4412d;
   --green: #3f7d4e;
   --mustard: #d9a441;
   --sky: #5fb4d9;
@@ -70,10 +72,14 @@ html[data-mode='brain'] body {
   background: var(--night);
 }
 
+html,
+body {
+  overscroll-behavior: none;
+}
+
 body {
   font-family: var(--font-room);
   overflow: hidden;
-  overscroll-behavior: none;
 }
 
 img,
@@ -228,7 +234,7 @@ a {
   font-size: 14px;
   text-decoration: none;
   white-space: nowrap;
-  background: var(--red);
+  background: var(--red-ink);
   color: #fff;
   border: 0;
   box-shadow: 0 8px 22px rgba(150, 50, 25, 0.38);
@@ -434,7 +440,7 @@ a {
 }
 
 .room-intro span {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .panel-open .room-intro {
@@ -701,4 +707,29 @@ a {
 
 html[data-mode='brain'] .cursor-glow {
   background: radial-gradient(circle, rgba(61, 220, 255, 0.11) 0%, rgba(61, 220, 255, 0.045) 38%, rgba(61, 220, 255, 0) 68%);
+}
+
+/* ---------- something failed to load (see ErrorBoundary) ---------- */
+
+.crash {
+  display: grid;
+  place-content: center;
+  justify-items: start;
+  gap: 14px;
+  min-height: 100vh;
+  padding: 24px;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: var(--font-room);
+}
+
+.crash h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+.crash p {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 17px;
 }

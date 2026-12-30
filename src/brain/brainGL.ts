@@ -459,6 +459,8 @@ export class BrainGL {
   private last = 0
   private time = 0
   private speed = SPEED
+  /** Where turnTo is turning the brain (its y rotation), if anywhere. */
+  private turnGoal: number | null = null
   private paused = false
   private dragging = false
   private dragX = 0
@@ -689,6 +691,21 @@ export class BrainGL {
     this.raf = requestAnimationFrame(this.tick)
   }
 
+  /**
+   * Turns the brain until a node faces the camera (a node on the far side got keyboard focus),
+   * a quick ease, or a jump under reduced motion.
+   */
+  turnTo(id: string) {
+    const a = this.anchors.find((x) => x.id === id)
+    if (!a) return
+    // rotating about y by t moves (x, z) to (x cos t + z sin t, -x sin t + z cos t): z is largest at atan2(-x, z)
+    const goal = Math.atan2(-a.normal.x, a.normal.z)
+    if (this.opts.reducedMotion) {
+      this.brain.rotation.y = goal
+      this.turnGoal = null
+    } else this.turnGoal = goal
+  }
+
   /** Stops the rotation instantly (hovering a node) or lets it ease back in. */
   setPaused(paused: boolean) {
     this.paused = paused
@@ -764,7 +781,13 @@ export class BrainGL {
 
     const target = this.paused || this.opts.reducedMotion ? 0 : SPEED
     this.speed += (target - this.speed) * Math.min(1, dt * 2.2)
-    if (!this.dragging) this.brain.rotation.y += this.speed * dt
+    if (this.turnGoal !== null && !this.dragging) {
+      // the short way round
+      const r = this.brain.rotation.y
+      const diff = Math.atan2(Math.sin(this.turnGoal - r), Math.cos(this.turnGoal - r))
+      this.brain.rotation.y = r + diff * Math.min(1, dt * 5)
+      if (Math.abs(diff) < 0.003) this.turnGoal = null
+    } else if (!this.dragging) this.brain.rotation.y += this.speed * dt
     this.halo.rotation.y += this.speed * 0.25 * dt
     if (!this.opts.reducedMotion) for (const s of this.spinners) s.obj.rotation.z += s.speed * dt
 

@@ -11,6 +11,7 @@
 
 import { FOCUS_DEPTH, type RoomFrame } from './roomGL'
 import { handedOver } from '../lib/offscreen'
+import { COMPACT_QUERY } from '../lib/hooks'
 import { createRenderer, type RoomRenderer } from './roomRenderer'
 
 export interface Spot {
@@ -85,6 +86,8 @@ export interface RoomViewOptions {
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const ease = (t: number) => t * t * (3 - 2 * t)
+/** The inverse of `ease` (smoothstep), so a target position can be turned back into a path position. */
+const easeInv = (y: number) => 0.5 - Math.sin(Math.asin(clamp(1 - 2 * y, -1, 1)) / 3)
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
 /** A CSS-style cubic-bezier easing (x1, y1, x2, y2), solved for x with a few Newton steps. */
@@ -142,8 +145,18 @@ export class RoomView {
   private goal = 0.5
   private dir = -1
   private paused = false
+  private covered = false
   private dragging = false
   private dragX = 0
+  private dragY = 0
+  /** How far (px) the current or last drag has moved, so a swipe that starts on a hotspot does not open it. */
+  private dragDist = 0
+  // up and down within the room (0 = top, 1 = bottom of the room the camera can reach); v eases toward vGoal
+  private v = 0.5
+  private vGoal = 0.5
+  /** Room the top and bottom bars take over the scene, so a hotspot under them counts as off screen. */
+  private barTop = 0
+  private barBottom = 0
   private idleUntil = 0
   private mx = 0
   private my = 0
@@ -214,6 +227,30 @@ export class RoomView {
     this.paused = p
   }
 
+  /** While a panel covers the room, its clock stops: the camera holds still and no new frames are drawn. */
+  setCovered(c: boolean) {
+    this.covered = c
+  }
+
+  /** How far the last drag moved, in px. */
+  get dragMoved() {
+    return this.dragDist
+  }
+
+  /** Bring a point of the photo (a hotspot that got keyboard focus) to the middle of the view. */
+  reveal(x: number, y: number) {
+    if (this.focusVal > 0) return
+    const size = this.viewSize(this.zoom())
+    const minX = size.x / 2 + 0.012
+    const maxX = 1 - size.x / 2 - 0.012
+    if (maxX > minX) this.goal = easeInv(clamp((x - minX) / (maxX - minX), 0, 1))
+    const minY = size.y / 2 + 0.01
+    const maxY = 1 - size.y / 2 - 0.01
+    if (maxY > minY) this.vGoal = clamp((y - minY) / (maxY - minY), 0, 1)
+    this.idleUntil = performance.now() + 6000
+    this.skipIntro()
+  }
+
   /** Move along the room, for keyboard control. */
   nudge(amount: number) {
     this.goal = clamp(this.goal + amount, 0, 1)
@@ -234,13 +271,16 @@ export class RoomView {
       done?: () => void
       fit?: (w: number, h: number) => { x: number; y: number; w: number; h: number }
       screen?: { rect: { x: number; y: number; w: number; h: number }; depth: number }
+      /** The room stays in view around the target once landed (the laptop), so fetch the sharpest photo. */
+      sharp?: boolean
     } = {},
   ) {
     if (rect) {
       this.focusRect = rect
       this.focusFit = opts.fit ?? null
       this.focusScreen = opts.screen ?? null
-      this.loadLargest()
+      // (behind the TV close-up or the wall of links it would be 0.5 to 1 MB nobody sees)
+      if (opts.sharp) this.loadLargest()
     }
     const to = rect ? 1 : 0
     const instant = opts.instant || this.o.reducedMotion
@@ -318,6 +358,16 @@ export class RoomView {
     this.w = Math.max(1, box.clientWidth)
     this.h = Math.max(1, box.clientHeight)
     this.dpr = Math.min(window.devicePixelRatio || 1, 2)
+    // phones have solid top and bottom bars across the whole width; on larger screens the bars
+    // only hold a few buttons in the corners, so dots can sit between them
+    if (this.o.interactive && window.matchMedia(COMPACT_QUERY).matches) {
+      const css = getComputedStyle(document.documentElement)
+      this.barTop = parseFloat(css.getPropertyValue('--bar-h')) || 0
+      this.barBottom = parseFloat(css.getPropertyValue('--foot-h')) || 0
+    } else {
+      this.barTop = 0
+      this.barBottom = 0
+    }
     const pw = Math.round(this.w * this.dpr)
     const ph = Math.round(this.h * this.dpr)
     if (pw !== this.pxW || ph !== this.pxH) {
@@ -347,13 +397,15 @@ export class RoomView {
     this.raf = requestAnimationFrame(this.tick)
   }
 
-  private onDown = (e: PointerEvent) => this.beginDrag(e.clientX)
+  private onDown = (e: PointerEvent) => this.beginDrag(e.clientX, e.clientY)
 
-  /** Start dragging through the room (also used by overlays that sit on the canvas). */
-  beginDrag(clientX: number) {
+  /** Start dragging through the room (also used by the hotspots and the window, which sit on the canvas). */
+  beginDrag(clientX: number, clientY: number) {
+    this.dragDist = 0
     if (this.focusVal > 0 || !this.o.interactive) return
     this.dragging = true
     this.dragX = clientX
+    this.dragY = clientY
     this.skipIntro()
   }
 
@@ -366,9 +418,15 @@ export class RoomView {
     const size = this.viewSize(this.zoom())
     const span = Math.max(0.0001, 1 - size.x)
     const dx = e.clientX - this.dragX
+    const dy = e.clientY - this.dragY
     this.dragX = e.clientX
+    this.dragY = e.clientY
+    this.dragDist += Math.hypot(dx, dy)
     this.goal = clamp(this.goal - ((dx / this.w) * size.x) / span, 0, 1)
     if (dx) this.dir = dx < 0 ? 1 : -1
+    // up and down too, where the photo is taller than the view (phones on their side)
+    const spanY = 1 - size.y - 0.02
+    if (spanY > 0.01) this.vGoal = clamp(this.vGoal - ((dy / this.h) * size.y) / spanY, 0, 1)
     this.idleUntil = performance.now() + 3500
   }
 
@@ -427,7 +485,10 @@ export class RoomView {
     const maxX = 1 - size.x / 2 - 0.012
     const cx = minX >= maxX ? 0.5 : clamp(minX + (maxX - minX) * ease(this.u) + look, minX, maxX)
     const sway = this.o.reducedMotion ? 0 : 0.006 * Math.sin(this.time * 0.3)
-    const cy = clamp(0.5 + sway + this.smy * 0.008, size.y / 2 + 0.01, 1 - size.y / 2 - 0.01)
+    const minY = size.y / 2 + 0.01
+    const maxY = 1 - size.y / 2 - 0.01
+    const baseY = maxY > minY ? minY + (maxY - minY) * this.v : 0.5
+    const cy = clamp(baseY + sway + this.smy * 0.008, minY, maxY)
     // camera translation drives the parallax: follow the path, plus a little of the mouse
     const intro = this.introProgress()
     const t = (ease(this.u) - 0.5) * 2 * intro + this.smx * 0.3
@@ -488,7 +549,7 @@ export class RoomView {
     if (this.disposed || document.visibilityState === 'hidden' || !this.onScreen) return
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0
     this.last = now
-    this.time += dt
+    if (!this.covered || this.focusVal !== this.focusTo) this.time += dt
     if (this.ready && this.readyAt < 0) this.readyAt = this.time
 
     // focus tween
@@ -504,7 +565,7 @@ export class RoomView {
     }
 
     const settled = this.introProgress() > 0
-    const moving = !this.o.reducedMotion && !this.paused && !this.dragging && now > this.idleUntil && settled && this.focusVal === 0
+    const moving = !this.o.reducedMotion && !this.paused && !this.covered && !this.dragging && now > this.idleUntil && settled && this.focusVal === 0
     if (moving) {
       // one slow pass across the room takes about a minute, then it turns around
       this.goal += this.dir * dt * 0.017
@@ -517,13 +578,14 @@ export class RoomView {
       }
     }
     this.u += (this.goal - this.u) * Math.min(1, dt * 2.2)
+    this.v += (this.vGoal - this.v) * Math.min(1, dt * 2.2)
     // the mouse only steers gently, and catches up slowly
     const k = Math.min(1, dt * 0.9)
     this.smx += (this.mx - this.smx) * k
     this.smy += (this.my - this.smy) * k
 
     // the world outside keeps going, except while the camera is all the way in (the frame is static then)
-    if (this.focusVal < 1) this.lifeTime += dt
+    if (this.focusVal < 1 && !this.covered) this.lifeTime += dt
 
     const cam = this.camera()
     const gl = this.gl
@@ -563,12 +625,15 @@ export class RoomView {
 
     const cb = this.o.onFrame
     if (cb) {
-      // dots fade out near the edges; narrow phones get a thinner edge so more of them stay tappable
-      const margin = Math.min(40, this.w * 0.05)
-      const fade = Math.min(60, this.w * 0.08)
+      // dots fade out near the edges (and under the top and bottom bars, which would catch the tap);
+      // narrow phones get a thinner edge so more of them stay tappable
+      const margin = Math.min(24, this.w * 0.04)
+      const fade = Math.min(40, this.w * 0.06)
+      const top = Math.max(margin, this.barTop + 4)
+      const bottom = Math.max(margin, this.barBottom + 4)
       const spots: ProjectedSpot[] = this.o.spots.map((s) => {
         const p = this.project(s.x, s.y, s.depth, cam)
-        const inView = clamp(Math.min(p.x - margin, this.w - margin - p.x, p.y - margin, this.h - margin - p.y) / fade, 0, 1)
+        const inView = clamp(Math.min(p.x - margin, this.w - margin - p.x, p.y - top, this.h - bottom - p.y) / fade, 0, 1)
         return { id: s.id, x: p.x, y: p.y, inView: inView * (1 - this.focusVal) }
       })
       const zones: ProjectedZone[] = (this.o.zones ?? []).map((z) => {

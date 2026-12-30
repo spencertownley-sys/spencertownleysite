@@ -21,6 +21,7 @@ import {
 import { countries, regions } from '../content/countries'
 import { CameraIcon, DocIcon, GithubIcon, InstagramIcon, LinkedinIcon, MailIcon, YoutubeIcon } from '../components/icons'
 import { ExtLink, InLink, Placeholder, Section, Soon } from './ui'
+import { useMediaQuery } from '../lib/hooks'
 
 const CountriesMap = lazy(() => import('./CountriesMap'))
 
@@ -226,6 +227,7 @@ function Music() {
 }
 
 function Countries() {
+  const touch = useMediaQuery('(hover: none)')
   return (
     <>
       <p className="eyebrow-line">{countriesCopy.eyebrow}</p>
@@ -236,10 +238,10 @@ function Countries() {
         </ExtLink>
         <InLink to="/trips">How I plan a trip</InLink>
       </div>
-      <p className="map-hint">{countriesCopy.hint}</p>
+      <p className="map-hint">{touch ? countriesCopy.touchHint : countriesCopy.hint}</p>
       {/* The interactive map only exists in the browser; the prerendered page (src/prerender) lists the countries below. */}
       {typeof window !== 'undefined' && (
-        <Suspense fallback={<div className="map-loading">Loading map</div>}>
+        <Suspense fallback={<div className="map-placeholder">Loading map</div>}>
           <CountriesMap />
         </Suspense>
       )}

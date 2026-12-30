@@ -8,7 +8,7 @@ export const site = {
   roomHint: 'Every glowing dot opens something. Drag or scroll to move through the room.',
   gridHint: 'Tap anything to open it.',
   touchHint: 'Swipe to look around. Tap a glowing dot to open it.',
-  brainHint: 'Same rooms, rewired as how I think. Hover a node.',
+  brainHint: 'Same rooms, rewired as how I think. Hover a node, or drag to turn the brain.',
   brainTouchHint: 'Same rooms, rewired as how I think. Tap a node.',
   email: 'hello@spencertownley.com',
   github: 'https://github.com/spencertownley-sys',
@@ -297,6 +297,9 @@ export const countriesCopy = {
   lead:
     "Seeing the world is the thing I'd never give up. New cultures, new people, new food... new everything! It's what makes me feel most alive. Forty-seven countries in, and no signs of stopping.",
   hint: 'Hover the map, or pick a region to zoom in.',
+  touchHint: 'Tap the map, or pick a region to zoom in.',
+  readout: 'countries. Hover one for its name.',
+  touchReadout: 'countries. Tap one for its name.',
   cta: 'Help me plan a trip',
   ctaSubject: 'Help planning a trip',
 }

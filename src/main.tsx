@@ -12,12 +12,17 @@ import './styles/laptop.css'
 import './styles/games.css'
 import './styles/links.css'
 import App from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { installAudioUnlock } from './lib/audio'
+import { installReloadOnStaleChunks } from './lib/reload'
 
+installReloadOnStaleChunks()
 installAudioUnlock()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 )

@@ -234,7 +234,7 @@
 }
 
 .grid-hint {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .room-grid {
@@ -408,7 +408,7 @@
 }
 
 .note-fact b {
-  color: var(--red);
+  color: var(--red-ink);
   font-weight: 900;
 }
 
@@ -423,7 +423,10 @@
 
 /* ---------- touch screens (phones get the real room too) ---------- */
 
-.room-scene.is-touch .room-canvas {
+.room-scene.is-touch .room-canvas,
+.room-scene.is-touch .room-spot,
+.room-scene.is-touch .room-window {
+  /* a swipe that starts on a dot or the window pans the room, never the page (or the browser's back gesture) */
   touch-action: none;
 }
 

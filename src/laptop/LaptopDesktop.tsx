@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { howIBuild, laptop, links, projects, projectsCopy, sectionById, site, work, type Project } from '../content/site'
 import { ExternalIcon } from '../components/icons'
 import { ambience } from '../lib/audio'
-import { useNow, useReducedMotion } from '../lib/hooks'
+import { TOUCH_QUERY, useMediaQuery, useNow, useReducedMotion } from '../lib/hooks'
 import { navigate } from '../lib/router'
 import wallpaperLarge from '../assets/desk/wallpaper-2688.webp'
 import wallpaperSmall from '../assets/desk/wallpaper-1440.webp'
@@ -39,6 +39,7 @@ interface Props {
 }
 
 export function LaptopDesktop({ compact, camera, onClose }: Props) {
+  const touch = useMediaQuery(TOUCH_QUERY)
   const reduced = useReducedMotion()
   const root = useRef<HTMLDivElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
@@ -155,7 +156,7 @@ export function LaptopDesktop({ compact, camera, onClose }: Props) {
           <aside className="desk-sticky" aria-label="Note">
             <strong>{sectionById.projects.title}</strong>
             <p>{projectsCopy.lead}</p>
-            <p className="sticky-hint">{compact ? laptop.touchHint : laptop.hint}</p>
+            <p className="sticky-hint">{compact || touch ? laptop.touchHint : laptop.hint}</p>
           </aside>
         </div>
 
@@ -193,6 +194,7 @@ export function LaptopDesktop({ compact, camera, onClose }: Props) {
 }
 
 function MenuBar({ onBack }: { onBack: () => void }) {
+  const touch = useMediaQuery(TOUCH_QUERY)
   const now = useNow(20000)
   const day = now.toLocaleDateString(undefined, { weekday: 'short' })
   const time = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
@@ -214,7 +216,7 @@ function MenuBar({ onBack }: { onBack: () => void }) {
         </span>
         <button type="button" className="desk-back" onClick={onBack}>
           <span>Back to the room</span>
-          <kbd>Esc</kbd>
+          {!touch && <kbd>Esc</kbd>}
         </button>
       </span>
     </header>
