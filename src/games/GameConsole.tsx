@@ -96,10 +96,16 @@ export function GameConsole({ compact, camera, onClose }: Props) {
   const loadedAt = useRef(0)
   const root = useRef<HTMLDivElement>(null)
   const rows = useRef<(HTMLButtonElement | null)[]>([])
-  const [index, setIndex] = useState(0)
-  const [screen, setScreen] = useState<Screen>({ kind: 'menu' })
-  const view = useViewport()
   const list = games.items
+  // /games?play=<id> (a game's Share link) opens with that game already playing.
+  const [linked] = useState(() => {
+    const id = new URLSearchParams(location.search).get('play')
+    const i = list.findIndex((g) => g.id === id && g.url)
+    return i >= 0 ? i : null
+  })
+  const [index, setIndex] = useState(linked ?? 0)
+  const [screen, setScreen] = useState<Screen>(linked !== null ? { kind: 'play', game: list[linked] } : { kind: 'menu' })
+  const view = useViewport()
 
   useTakeFocus(root)
 
@@ -114,7 +120,13 @@ export function GameConsole({ compact, camera, onClose }: Props) {
 
   const leave = () => {
     ambience.sfx('close')
+    clearPlayParam()
     onClose()
+  }
+
+  const backToMenu = () => {
+    clearPlayParam()
+    setScreen({ kind: 'menu' })
   }
 
   const choose = (i: number) => {
@@ -136,7 +148,7 @@ export function GameConsole({ compact, camera, onClose }: Props) {
       if (screen.kind === 'menu') leave()
       else {
         ambience.sfx('blip')
-        setScreen({ kind: 'menu' })
+        backToMenu()
       }
       return
     }
@@ -169,7 +181,7 @@ export function GameConsole({ compact, camera, onClose }: Props) {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (root.current?.contains(document.activeElement)) return
       if (screen.kind === 'menu') leave()
-      else setScreen({ kind: 'menu' })
+      else backToMenu()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -304,7 +316,7 @@ export function GameConsole({ compact, camera, onClose }: Props) {
           transition={{ duration: 0.42, ease: [0.2, 0.9, 0.3, 1], delay: 0.05 }}
         >
           {screen.kind === 'play' ? (
-            <GameFrame game={screen.game} big={compact} glass={frame} reduced={reduced} onExit={() => setScreen({ kind: 'menu' })} />
+            <GameFrame game={screen.game} big={compact} glass={frame} reduced={reduced} onExit={() => backToMenu()} />
           ) : (
             <div className="crt-logical" style={{ width: LOGICAL_W, height: LOGICAL_H, transform: `translate(-50%, -50%) scale(${scale})` }}>
               <AnimatePresence mode="wait" initial={false}>
@@ -380,6 +392,34 @@ export function GameConsole({ compact, camera, onClose }: Props) {
   )
 }
 
+/** Drops ?play= from the address once its game is left, so a reload lands on the menu. */
+function clearPlayParam() {
+  if (!new URLSearchParams(location.search).has('play')) return
+  const url = new URL(location.href)
+  url.searchParams.delete('play')
+  history.replaceState(history.state, '', url)
+}
+
+/**
+ * Shares a link back to this site's TV with the game playing: the system share sheet where
+ * there is one, otherwise the link goes to the clipboard. Resolves to what happened.
+ */
+async function shareGame(share: NonNullable<Game['share']>): Promise<'shared' | 'copied' | 'failed'> {
+  const url = new URL(share.path, location.origin).href
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: share.title, text: share.text, url })
+      return 'shared'
+    }
+    await navigator.clipboard.writeText(`${share.text} ${url}`)
+    return 'copied'
+  } catch (err) {
+    // closing the share sheet is not a failure
+    if (err instanceof DOMException && err.name === 'AbortError') return 'shared'
+    return 'failed'
+  }
+}
+
 /**
  * A connected game, playing right on the TV. On phones the glass is too small to play on,
  * so the game grows out of the TV and fills the screen instead (`big`); Menu puts it back.
@@ -397,6 +437,12 @@ function GameFrame({ game, big, glass, reduced, onExit }: { game: Game; big: boo
   const fit = useFitScale(screenRef, (coarse && game.touchMinViewport) || game.minViewport)
   // iPhone Safari cannot put a page element in full screen, so only offer it where it works.
   const canFullscreen = document.fullscreenEnabled
+  const [shared, setShared] = useState<'copied' | 'failed' | null>(null)
+  useEffect(() => {
+    if (!shared) return
+    const t = setTimeout(() => setShared(null), 2500)
+    return () => clearTimeout(t)
+  }, [shared])
   const content = (
     <>
       <div className="crt-game-screen" ref={screenRef}>
@@ -419,6 +465,18 @@ function GameFrame({ game, big, glass, reduced, onExit }: { game: Game; big: boo
         {canFullscreen && (
           <button type="button" onClick={() => void wrap.current?.requestFullscreen?.().catch(() => {})}>
             Full screen
+          </button>
+        )}
+        {game.share && (
+          <button
+            type="button"
+            data-share={game.id}
+            aria-live="polite"
+            onClick={() =>
+              void shareGame(game.share!).then((r) => setShared(r === 'shared' ? null : r))
+            }
+          >
+            {shared === 'copied' ? 'Link copied' : shared === 'failed' ? 'Could not share' : 'Share'}
           </button>
         )}
       </div>

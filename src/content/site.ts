@@ -386,6 +386,11 @@ export interface Game {
   minViewport?: { width: number; height: number }
   /** The same on touch screens, where a game may add on-screen controls that need room too. Falls back to minViewport. */
   touchMinViewport?: { width: number; height: number }
+  /**
+   * A Share button while it plays. `path` is a link back to this site's TV with the game
+   * already playing (/games?play=<id>); the console opens straight into it.
+   */
+  share?: { title: string; text: string; path: string }
 }
 
 /** The console under the TV. Connect a game by giving its slot a title and url. */
@@ -423,6 +428,20 @@ export const games = {
       url: 'https://spencertownley-sys.github.io/Merge_Game1/',
       // A portrait phone game: its home screen and board need about a phone's height.
       minViewport: { width: 360, height: 760 },
+    },
+    {
+      id: 'daily-glow',
+      title: 'Daily Glow',
+      blurb:
+        "Smoosh's daily run. Everyone playing today gets the same motes in the same order, in a different land each day. Play it, then send the link and see who glows brightest.",
+      // Smoosh's ?play=daily opens today's run straight away.
+      url: 'https://spencertownley-sys.github.io/Merge_Game1/?play=daily',
+      minViewport: { width: 360, height: 760 },
+      share: {
+        title: "Today's Daily Glow",
+        text: "Today's Daily Glow on Spencer's TV: the same motes for everyone. Can you beat my glow?",
+        path: '/games?play=daily-glow',
+      },
     },
     { id: 'game-4', title: null, blurb: null, url: null },
   ] as Game[],
