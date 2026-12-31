@@ -132,7 +132,12 @@ test('/games lists the playable games with absolute URLs', async () => {
   const items = graph((await get('/games')).html)[2].mainEntity.itemListElement.map((li) => li.item)
   assert.deepEqual(
     items.map((i) => i.url),
-    ['https://spencertownley.com/play/jimothy/', 'https://makemorepaperclips.com/play.html', 'https://spencertownley-sys.github.io/Merge_Game1/'],
+    [
+      'https://spencertownley.com/play/jimothy/',
+      'https://makemorepaperclips.com/play.html',
+      'https://spencertownley-sys.github.io/Merge_Game1/',
+      'https://spencertownley-sys.github.io/Merge_Game1/?play=daily',
+    ],
   )
 })
 

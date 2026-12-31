@@ -73,3 +73,12 @@ test('Downbeat stays out of the band panel (Spencer asked)', () => {
   const band = site.sectionById.music
   assert.ok(!/downbeat/i.test(`${band.title} ${band.subtitle} ${band.brain.teaser}`))
 })
+
+test('a game with a Share button links back to the TV with that game playing', () => {
+  for (const g of site.games.items.filter((g) => g.share)) {
+    assert.ok(g.url, `${g.id} shares but has no url`)
+    assert.equal(g.share.path, `/games?play=${g.id}`, `${g.id} share path`)
+    assert.ok(!/\u2014/.test(g.share.text + g.share.title), `${g.id} share copy has an em dash`)
+  }
+  assert.ok(site.games.items.some((g) => g.id === 'daily-glow' && g.share), 'Daily Glow is shareable')
+})
